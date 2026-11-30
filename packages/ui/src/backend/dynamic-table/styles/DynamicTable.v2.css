@@ -847,6 +847,21 @@
   --m3ft-v2-on-surface-variant: #52525B;
   --color-m3ft-on-surface: #18181A;
   --color-m3ft-on-surface-variant: #52525B;
+  /* The accent inks too (a sent marker, a late date, a link): the dark theme's are light, 1.4:1 on a pastel. Each is at
+     least 4.5:1 on all seven fills, which the light theme's own green, blue and amber are not. */
+  --m3ft-v2-primary: #1D4ED8;
+  --color-m3ft-primary: #1D4ED8;
+  --m3ft-v2-secondary: #475569;
+  --color-m3ft-secondary: #475569;
+  --m3ft-v2-tertiary: #5546B8;
+  --color-m3ft-tertiary: #5546B8;
+  --m3ft-v2-success: #2F6A3C;
+  --color-m3ft-success: #2F6A3C;
+  --m3ft-v2-error: #B3261E;
+  --color-m3ft-error: #B3261E;
+  --m3ft-v2-warning: #825500;
+  --color-m3ft-warning: #825500;
+  --m3-primary: #1D4ED8;
   --link-v2: #0B57D0;
   color: #18181A;
 }

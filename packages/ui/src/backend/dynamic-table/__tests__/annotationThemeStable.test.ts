@@ -10,6 +10,7 @@ const m3 = read('../../../theme/m3.css')
 const v2 = read('../styles/DynamicTable.v2.css')
 const base = read('../styles/DynamicTable.css')
 const COLOURS = ['gray', 'pink', 'orange', 'yellow', 'green', 'blue', 'purple']
+const ACCENTS = ['on-surface', 'on-surface-variant', 'primary', 'secondary', 'tertiary', 'success', 'error', 'warning']
 const darkAt = m3.search(/^\.dark \{/m)
 const token = (css: string, name: string) => new RegExp(`--m3-annotation-${name}:\\s*([^;]+);`).exec(css)?.[1].trim().toLowerCase()
 const channel = (v: number) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
@@ -33,8 +34,8 @@ describe('a mark keeps its colour in both themes', () => {
 describe('text on a mark in the dark theme', () => {
   const rule = /\.dark td\.hot-cell\[class\*="cell-color-"\] \{([^}]*)\}/.exec(v2)?.[1] ?? ''
   const ink = (role: string) => new RegExp(`--${role}:\\s*(#[0-9A-Fa-f]{6})`).exec(rule)?.[1] ?? ''
-  it.each(COLOURS)('%s: reading and secondary text are at least 4.5:1', (name) => {
-    for (const role of ['m3-on-surface', 'm3-on-surface-variant', 'foreground', 'muted-foreground', 'color-foreground', 'color-muted-foreground', 'link-v2']) {
+  it.each(COLOURS)('%s: every ink a cell is drawn with is at least 4.5:1', (name) => {
+    for (const role of ['m3-on-surface', 'm3-on-surface-variant', 'foreground', 'muted-foreground', 'color-foreground', 'color-muted-foreground', 'link-v2', 'm3-primary', ...ACCENTS.flatMap((x) => [`m3ft-v2-${x}`, `color-m3ft-${x}`])]) {
       expect([role, contrast(ink(role), token(m3, name)!) >= 4.5]).toEqual([role, true])
     }
   })
