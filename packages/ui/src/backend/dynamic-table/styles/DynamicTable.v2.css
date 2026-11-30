@@ -830,21 +830,26 @@
 .hot-appearance-v2 .cell-color-blue   { --cell-anno-bg: #dbeafe; --cell-anno-fg: #1d4ed8; }
 .hot-appearance-v2 .cell-color-purple { --cell-anno-bg: #f3e8ff; --cell-anno-fg: #7e22ce; }
 
-/* Dark-mode annotation palette. The light fills above (#dcfce7 etc.) rendered as
-   glaring pastel boxes under the `.dark` class — and the cell's near-white text
-   (--hot-fg) was unreadable on them. Re-tint the fill to a dark wash of the same
-   hue (legacy `.dark .cell-*` uses the same 25% color-mix), and lift --cell-anno-fg
-   (the comment-indicator colour) to a light shade so the badge stays visible.
-   Cell text keeps --hot-fg, now legible on the dark fill. The base @media
-   (prefers-color-scheme: dark) block in DynamicTable.css doesn't track the
-   class-based theme toggle the app uses, so this `.dark` rule is required. */
-.dark .hot-appearance-v2 .cell-color-gray   { --cell-anno-bg: color-mix(in srgb, #9ca3af 25%, var(--background-v2)); --cell-anno-fg: #d1d5db; }
-.dark .hot-appearance-v2 .cell-color-pink   { --cell-anno-bg: color-mix(in srgb, #ec4899 25%, var(--background-v2)); --cell-anno-fg: #f9a8d4; }
-.dark .hot-appearance-v2 .cell-color-orange { --cell-anno-bg: color-mix(in srgb, #fb923c 25%, var(--background-v2)); --cell-anno-fg: #fdba74; }
-.dark .hot-appearance-v2 .cell-color-yellow { --cell-anno-bg: color-mix(in srgb, #eab308 25%, var(--background-v2)); --cell-anno-fg: #fde047; }
-.dark .hot-appearance-v2 .cell-color-green  { --cell-anno-bg: color-mix(in srgb, #22c55e 25%, var(--background-v2)); --cell-anno-fg: #86efac; }
-.dark .hot-appearance-v2 .cell-color-blue   { --cell-anno-bg: color-mix(in srgb, #3b82f6 25%, var(--background-v2)); --cell-anno-fg: #93c5fd; }
-.dark .hot-appearance-v2 .cell-color-purple { --cell-anno-bg: color-mix(in srgb, #a855f7 25%, var(--background-v2)); --cell-anno-fg: #d8b4fe; }
+/* A mark keeps its colour in both themes (GEPARD-437 pkt 4): no dark fills. In the dark theme the marked cell carries the
+   light theme's ink instead: the roles its text is drawn with are restated here, so a renderer's `text-foreground` or
+   `--m3-on-surface` is dark on the pastel, as it is in the light theme. Both the role and Tailwind's `--color-*` name of
+   it: the latter is resolved on :root, so restating the role alone would not reach the utilities. */
+.dark td.hot-cell[class*="cell-color-"] {
+  --foreground-v2: #18181A;
+  --foreground-v2-muted: #52525B;
+  --foreground: #18181A;
+  --muted-foreground: #52525B;
+  --color-foreground: #18181A;
+  --color-muted-foreground: #52525B;
+  --m3-on-surface: #18181A;
+  --m3-on-surface-variant: #52525B;
+  --m3ft-v2-on-surface: #18181A;
+  --m3ft-v2-on-surface-variant: #52525B;
+  --color-m3ft-on-surface: #18181A;
+  --color-m3ft-on-surface-variant: #52525B;
+  --link-v2: #0B57D0;
+  color: #18181A;
+}
 
 /* Annotated (commented) cells keep their color when selected. The pale-blue
    selection fill would otherwise cover the annotation color — and since the

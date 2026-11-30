@@ -2892,10 +2892,15 @@ tr[data-row-highlighted="true"] td[data-cell-selected="true"] {
     border-width: 2px;
 }
 
-/* Dark-mode annotation swatches — the buttons carry the light fill as an inline
-   style, so override with !important to the same dark tints used for the cells
-   (color-mix of the hue into the dark surface). Lighten the ring so the circle
-   reads on the dark popover. The "none" swatch keeps its inline dashed border. */
+/* "No colour": RFS could not find how to take a colour off (GEPARD-437 pkt 4, 30.11 [00:12:47]: "to jest ta pierwsza
+   kropka, której nie widać praktycznie"). A crossed circle in the reading colour, not a dashed outline. */
+.hot-comment-color-btn[data-color="none"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-color: var(--m3-on-surface-variant);
+    color: var(--m3-on-surface);
+}
 
 .hot-comment-thread {
     max-height: 320px;

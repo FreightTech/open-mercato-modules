@@ -592,18 +592,19 @@
      annotation fills are restated here. */
   --m3-skeleton-shimmer: rgba(255, 255, 255, 0.1);
 
-  /* The light 100-level tints render as glaring pastel boxes on the dark well
-     and the cell's near-white ink is unreadable on them. Same hue, dark wash:
-     the 500-level colour at 25% over the page surface. */
-  --m3-annotation-gray: color-mix(in srgb, #9CA3AF 25%, var(--background-v2));
-  --m3-annotation-pink: color-mix(in srgb, #EC4899 25%, var(--background-v2));
-  --m3-annotation-orange: color-mix(in srgb, #F97316 25%, var(--background-v2));
-  --m3-annotation-yellow: color-mix(in srgb, #EAB308 25%, var(--background-v2));
-  --m3-annotation-green: color-mix(in srgb, #22C55E 25%, var(--background-v2));
-  --m3-annotation-blue: color-mix(in srgb, #3B82F6 25%, var(--background-v2));
-  --m3-annotation-purple: color-mix(in srgb, #A855F7 25%, var(--background-v2));
-  --m3-annotation-teal: color-mix(in srgb, #14B8A6 25%, var(--background-v2));
-  --m3-annotation-red: color-mix(in srgb, #EF4444 25%, var(--background-v2));
+  /* A mark is a person's own colour: it stays the colour they picked when they flip the theme (GEPARD-437 pkt 4, RFS
+     30.11: "w momencie, kiedy zmieniamy motyw, zmienia się też kolor zaznaczenia"). So the fills are the light theme's,
+     and a marked cell gets the light theme's ink (DynamicTable.v2.css) instead of a fill darkened to fit the page's. */
+  --m3-annotation-gray: #E5E7EB;
+  --m3-annotation-pink: #FCE7F3;
+  --m3-annotation-orange: #FFEDD5;
+  --m3-annotation-yellow: #FEF9C3;
+  --m3-annotation-green: #DCFCE7;
+  --m3-annotation-blue: #DBEAFE;
+  --m3-annotation-purple: #F3E8FF;
+  --m3-annotation-teal: #CCFBF1;
+  --m3-annotation-red: #FEE2E2;
+  --m3-on-annotation: #18181A;
 }
 
 @media (prefers-reduced-motion: reduce) {
