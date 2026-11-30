@@ -444,7 +444,7 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
       // `{}` must compare equal — otherwise every measure would look like a
       // change and re-render the grid on a loop.
       const normalized = new Map<number, number>();
-      next.forEach((extra, col) => { if (extra > 0) normalized.set(col, extra); });
+      next.forEach((extra, col) => { if (extra !== 0) normalized.set(col, extra); });
       let changed = normalized.size !== columnStretch.size;
       if (!changed) {
         for (const [col, extra] of normalized) {
