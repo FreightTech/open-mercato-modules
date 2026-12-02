@@ -442,3 +442,60 @@ describe('GEPARD-450: a transshipment port is never the destination', () => {
     expect(result.destinationUnlocode).toBe('PLGDN')
   })
 })
+
+describe('GEPARD-450 review: on-carriage and split bookings', () => {
+  const ev = (
+    id: string,
+    eventType: 'TRANSPORT' | 'EQUIPMENT',
+    eventCode: string,
+    at: string,
+    locationUnlocode: string,
+    modeOfTransport: 'VESSEL' | 'RAIL' | 'BARGE' = 'VESSEL',
+    equipmentReference?: string
+  ) => ({
+    source: 'dcsa' as const,
+    sourceEventId: id,
+    eventType,
+    eventCode,
+    eventClassifierCode: 'ACT' as const,
+    eventDateTime: new Date(at),
+    locationUnlocode,
+    modeOfTransport,
+    facilityTypeCode: 'POTE',
+    equipmentReference,
+  })
+
+  it('carrier rail from the port of discharge: the port stays the destination', () => {
+    const events = [
+      ev('1', 'TRANSPORT', 'DEPA', '2026-09-01T10:00:00Z', 'CNNGB'),
+      ev('2', 'TRANSPORT', 'ARRI', '2026-10-10T08:00:00Z', 'DEHAM'),
+      ev('3', 'EQUIPMENT', 'DISC', '2026-10-10T20:00:00Z', 'DEHAM'),
+      ev('4', 'EQUIPMENT', 'LOAD', '2026-10-13T09:00:00Z', 'DEHAM', 'RAIL'),
+      ev('5', 'TRANSPORT', 'ARRI', '2026-10-15T09:00:00Z', 'CZPRG', 'RAIL'),
+      ev('6', 'EQUIPMENT', 'DISC', '2026-10-15T11:00:00Z', 'CZPRG', 'RAIL'),
+    ]
+    const result = inferRouteFromEvents(events)
+    expect(result.destinationUnlocode).toBe('DEHAM')
+    expect(result.confidence.destination).toBe('high')
+  })
+
+  it('barge from the port of discharge: the port stays the destination', () => {
+    const events = [
+      ev('1', 'TRANSPORT', 'ARRI', '2026-10-10T08:00:00Z', 'NLRTM'),
+      ev('2', 'EQUIPMENT', 'DISC', '2026-10-10T20:00:00Z', 'NLRTM'),
+      ev('3', 'EQUIPMENT', 'LOAD', '2026-10-12T09:00:00Z', 'NLRTM', 'BARGE'),
+      ev('4', 'TRANSPORT', 'ARRI', '2026-10-14T09:00:00Z', 'DEDUI', 'BARGE'),
+    ]
+    expect(inferRouteFromEvents(events).destinationUnlocode).toBe('NLRTM')
+  })
+
+  it('split booking: a container still waiting at the transshipment port does not make it the destination', () => {
+    const events = [
+      ev('1', 'EQUIPMENT', 'DISC', '2026-09-20T10:00:00Z', 'SGSIN', 'VESSEL', 'AAAU0000001'),
+      ev('2', 'EQUIPMENT', 'LOAD', '2026-09-25T10:00:00Z', 'SGSIN', 'VESSEL', 'AAAU0000001'),
+      ev('3', 'EQUIPMENT', 'DISC', '2026-11-04T01:00:00Z', 'PLGDN', 'VESSEL', 'AAAU0000001'),
+      ev('4', 'EQUIPMENT', 'DISC', '2026-11-06T10:00:00Z', 'SGSIN', 'VESSEL', 'BBBU0000002'),
+    ]
+    expect(inferRouteFromEvents(events).destinationUnlocode).toBe('PLGDN')
+  })
+})

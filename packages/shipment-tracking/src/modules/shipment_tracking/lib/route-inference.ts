@@ -112,25 +112,28 @@ export function inferRouteFromEvents(events: CarrierFetchedEvent[]): InferredRou
         ((e.eventType === 'TRANSPORT' && e.eventCode === 'ARRI' && e.modeOfTransport === 'VESSEL') ||
           (e.eventType === 'EQUIPMENT' && e.eventCode === 'DISC' && (!e.modeOfTransport || e.modeOfTransport === 'VESSEL')))
     )
-    const last = actArrivals[actArrivals.length - 1]
+    const port = (e: { locationUnlocode?: string | null }) => (e.locationUnlocode ?? '').toUpperCase()
+    // A reload counts only onto a vessel: a rail or barge load at the port of discharge is on-carriage, not a
+    // transshipment (the voyage did end there). A missing mode is read as a vessel load (carriers often omit it).
+    const isVesselLoad = (e: CarrierFetchedEvent) =>
+      e.eventType === 'EQUIPMENT' &&
+      e.eventCode === 'LOAD' &&
+      e.eventClassifierCode === 'ACT' &&
+      (!e.modeOfTransport || e.modeOfTransport === 'VESSEL')
+    // A port where cargo arrived and was then loaded onto a vessel again is a transshipment port for the whole
+    // booking: a container still waiting there for its connection does not make it the destination.
+    const transshipmentPorts = new Set(
+      actArrivals
+        .filter((a) => sortedEvents.some((e) => isVesselLoad(e) && port(e) === port(a) && e.eventDateTime.getTime() > a.eventDateTime.getTime()))
+        .map(port)
+    )
+    const finalArrivals = actArrivals.filter((a) => !transshipmentPorts.has(port(a)))
+    const last = finalArrivals[finalArrivals.length - 1]
     if (last) {
-      const port = last.locationUnlocode!.toUpperCase()
-      const reloadedThere = sortedEvents.some(
-        (e) =>
-          e.eventType === 'EQUIPMENT' &&
-          e.eventCode === 'LOAD' &&
-          e.eventClassifierCode === 'ACT' &&
-          (e.locationUnlocode ?? '').toUpperCase() === port &&
-          e.eventDateTime.getTime() > last.eventDateTime.getTime()
-      )
-      if (!reloadedThere) {
-        result.destinationUnlocode = last.locationUnlocode!
-        // High when the vessel's own arrival at that port was reported, medium on the container's discharge alone.
-        const vesselArrived = actArrivals.some(
-          (e) => e.eventCode === 'ARRI' && (e.locationUnlocode ?? '').toUpperCase() === port
-        )
-        result.confidence.destination = vesselArrived ? 'high' : 'medium'
-      }
+      result.destinationUnlocode = last.locationUnlocode!
+      // High when the vessel's own arrival at that port was reported, medium on the container's discharge alone.
+      const vesselArrived = finalArrivals.some((e) => e.eventCode === 'ARRI' && port(e) === port(last))
+      result.confidence.destination = vesselArrived ? 'high' : 'medium'
     }
   }
 

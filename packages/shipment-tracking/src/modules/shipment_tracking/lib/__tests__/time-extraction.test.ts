@@ -369,3 +369,27 @@ describe('GEPARD-450: the arrival is at the final port, never at a transshipment
     expect(result.ata).toBeUndefined()
   })
 })
+
+describe('GEPARD-450 review: rail and barge on-carriage', () => {
+  const ev = (eventCode: string, at: string, locationUnlocode: string, modeOfTransport = 'VESSEL') => ({
+    eventCode,
+    eventClassifierCode: 'ACT' as const,
+    eventDateTime: new Date(at),
+    locationUnlocode,
+    modeOfTransport,
+  })
+  const rail = [
+    ev('ARRI', '2026-10-10T08:00:00Z', 'DEHAM'),
+    ev('DISC', '2026-10-10T20:00:00Z', 'DEHAM'),
+    ev('LOAD', '2026-10-13T09:00:00Z', 'DEHAM', 'RAIL'),
+    ev('ARRI', '2026-10-15T09:00:00Z', 'CZPRG', 'RAIL'),
+  ]
+
+  it('with the destination unknown, the vessel arrival is the ATA, never the rail arrival inland', () => {
+    expect(extractShipmentTimes(rail, {}).ata).toEqual(new Date('2026-10-10T08:00:00Z'))
+  })
+
+  it('with the port of discharge as destination, the vessel arrival there is the ATA', () => {
+    expect(extractShipmentTimes(rail, { destinationUnlocode: 'DEHAM' }).ata).toEqual(new Date('2026-10-10T08:00:00Z'))
+  })
+})

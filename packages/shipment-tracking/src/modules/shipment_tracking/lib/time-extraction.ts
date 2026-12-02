@@ -7,6 +7,8 @@ type EventInput = {
   eventDateTimeOffset?: string | null
   eventCreatedDateTime?: Date | null
   locationUnlocode?: string | null
+  /** VESSEL, RAIL, TRUCK, BARGE… — absent when the carrier does not say. */
+  modeOfTransport?: string | null
 }
 
 type ShipmentContext = {
@@ -37,8 +39,9 @@ function isAtLocation(eventLocation: string | null | undefined, target: string |
  * - DEPA ACT at origin -> ATD
  * - DEPA PLN/EST at origin -> ETD
  * - ARRI ACT at destination -> ATA; with no ARRI ACT there, the first DISC ACT at destination (the cargo came off
- *   the vessel there) -> ATA. With the destination unknown, an ARRI ACT counts only if the cargo was not loaded
- *   again after it (else it was a transshipment port, GEPARD-450).
+ *   the vessel there) -> ATA. With the destination unknown, only a vessel's ARRI ACT counts, and only if the cargo
+ *   was not loaded onto a vessel again after it (else it was a transshipment port, GEPARD-450). Rail and barge
+ *   loads are on-carriage, never a reload.
  * - ARRI PLN/EST at destination -> ETA
  *
  * When multiple events match the same field, the latest one wins.
@@ -58,7 +61,10 @@ export function extractShipmentTimes(events: EventInput[], context: ShipmentCont
 
   // GEPARD-450: the last actual LOAD — an ARRI before it was a stop on the way, not the arrival.
   const lastLoadAt = events.reduce<number>((max, event) => {
-    const isLoad = event.eventCode.toUpperCase() === 'LOAD' && event.eventClassifierCode === 'ACT'
+    const isLoad =
+      event.eventCode.toUpperCase() === 'LOAD' &&
+      event.eventClassifierCode === 'ACT' &&
+      (!event.modeOfTransport || event.modeOfTransport === 'VESSEL')
     return isLoad ? Math.max(max, event.eventDateTime.getTime()) : max
   }, Number.NEGATIVE_INFINITY)
   let firstDiscAtDestination: EventInput | null = null
@@ -87,7 +93,8 @@ export function extractShipmentTimes(events: EventInput[], context: ShipmentCont
 
     if (code === 'ARRI') {
       const reloadedAfter = lastLoadAt > event.eventDateTime.getTime()
-      if (classifierCode === 'ACT' && (atDestination || (!context.destinationUnlocode && !reloadedAfter))) {
+      const byVessel = !event.modeOfTransport || event.modeOfTransport === 'VESSEL'
+      if (classifierCode === 'ACT' && (atDestination || (!context.destinationUnlocode && byVessel && !reloadedAfter))) {
         result.ata = event.eventDateTime
         result.ataOffset = event.eventDateTimeOffset ?? null
       } else if ((classifierCode === 'PLN' || classifierCode === 'EST') && (atDestination || !context.destinationUnlocode)) {
