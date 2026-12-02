@@ -1,4 +1,4 @@
-import { computeColumnFill } from '../utils/columnFill'
+import { computeColumnFill, FIT_TOLERANCE_PX } from '../utils/columnFill'
 
 /**
  * The two regimes are the whole feature: a narrow table fills its container,
@@ -31,9 +31,28 @@ describe('computeColumnFill', () => {
     expect(total).toBe(401)
   })
 
-  it('is a no-op once the declared widths already overflow — the grid scrolls', () => {
+  it('is a no-op once the declared widths clearly overflow — the grid scrolls', () => {
     expect(fill({ containerWidth: 400 }).size).toBe(0)
     expect(fill({ containerWidth: 300 }).size).toBe(0)
+    expect(fill({ containerWidth: 400 - FIT_TOLERANCE_PX - 1 }).size).toBe(0)
+  })
+
+  // GEPARD-411: a table a few px wider than its pane shifted left and right as a whole.
+  it.each([1, 2, 7, 15, 29, FIT_TOLERANCE_PX])('a table %i px too wide is fitted to the pixel, no column losing more than a tenth', (over) => {
+    const widths = [100, 200, 100]
+    const out = fill({ widths, containerWidth: 400 - over })
+    expect([...out.values()].reduce((a, b) => a + b, 0)).toBe(-over)
+    out.forEach((v, i) => { expect(v).toBeLessThan(0); expect(-v).toBeLessThanOrEqual(widths[i] * 0.1) })
+  })
+
+  it('never shrinks a pinned, hand-resized or pill column; too little room left: the declared widths stay', () => {
+    const out = fill({ containerWidth: 395, rigid: new Set([0]), noShrink: new Set([2]) })
+    expect([...out]).toEqual([[1, -5]])
+    expect(fill({ containerWidth: 375, rigid: new Set([0]), noShrink: new Set([2]) }).size).toBe(0)
+  })
+
+  it('a pill column still grows into a surplus', () => {
+    expect(fill({ noShrink: new Set([2]) }).get(2)).toBe(100)
   })
 
   it('counts the row-header and Actions furniture against the container', () => {

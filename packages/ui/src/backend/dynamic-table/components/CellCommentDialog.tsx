@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { ListChecks, MapPin, Send, Truck } from 'lucide-react';
+import { ListChecks, MapPin, Send, Truck, X } from 'lucide-react';
 import ReactDOM from 'react-dom';
 import { useT } from '@open-mercato/shared/lib/i18n/context';
 import { apiCall } from '../../utils/apiCall';
@@ -913,13 +913,12 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
                   onClick={() => { handleColorChange(item.value); setPaletteOpen(false); }}
                   className={`hot-comment-color-btn ${selectedColor === item.value ? 'selected' : ''}`}
                   data-color={item.value ?? 'none'}
-                  style={{
-                    background: item.bg,
-                    border: item.value === null ? '1px dashed var(--m3-outline-faint)' : undefined,
-                  }}
+                  style={{ background: item.bg }}
                   title={paletteLabel(t, item)}
                   aria-label={paletteLabel(t, item)}
-                />
+                >
+                  {item.value === null ? <X size={11} strokeWidth={2.5} aria-hidden="true" /> : null}
+                </button>
               ))}
             </div>
           )}

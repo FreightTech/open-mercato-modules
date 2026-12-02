@@ -1997,6 +1997,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       computeColumnFill({
         widths: cols.map((_, idx) => store.getBaseColumnWidth(idx)),
         rigid,
+        noShrink: new Set(cols.flatMap((col, idx) => (badgeFitRef.current.has(col.data) ? [idx] : []))),
         furnitureWidth,
         containerWidth: el.clientWidth,
       }),
@@ -4248,7 +4249,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       // inner height and excludes transient content overflow, so the measure
       // doesn't overshoot while the flex layout is still settling.
       const paneBottom = scrollPane && scrollPane !== document.body
-        ? Math.min(window.innerHeight, Math.round(scrollPane.getBoundingClientRect().top) + scrollPane.clientHeight)
+        // Less its bottom padding, which is inside that box: sized over it, the table made the page itself scroll by
+        // exactly that padding and the page's scrollbar took 15px from the table (GEPARD-411; the workspace does the same).
+        ? Math.min(window.innerHeight, Math.round(scrollPane.getBoundingClientRect().top) + scrollPane.clientHeight - (parseFloat(getComputedStyle(scrollPane).paddingBottom) || 0))
         : window.innerHeight
       setFillHeight(Math.max(Math.floor(paneBottom - rect.top), 200))
     }

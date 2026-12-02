@@ -2,11 +2,16 @@
  * FILL THE CONTAINER — the arithmetic behind "a narrow table has no dead strip
  * to its right".
  *
- * Two regimes, and only two:
+ * Three regimes:
  *
  *   declared total  <  container → EXPAND the flexible columns until the row
  *                                  ends exactly at the container's right edge.
- *   declared total  >= container → nothing to do; the grid scrolls horizontally
+ *   declared total  a few px over → SHRINK the flexible columns by those few px
+ *                                  (`FIT_TOLERANCE_PX`). A table that scrolls
+ *                                  sideways by 12px shows nothing new: the whole
+ *                                  grid only shifts left and right under a
+ *                                  trackpad (GEPARD-411).
+ *   declared total  > container  → nothing to do; the grid scrolls horizontally
  *                                  at its declared widths.
  *
  * WHY THIS IS ARITHMETIC AND NOT `width: 100%`.
@@ -30,11 +35,23 @@
  *    growing it would silently overrule them.
  */
 
+/**
+ * How much wider than its container a table may be and still be fitted into it:
+ * two classic 15px scrollbars (the page's and the table's own), which come and go
+ * with the number of rows and would otherwise decide whether it scrolls sideways.
+ */
+export const FIT_TOLERANCE_PX = 30;
+
+/** A column gives up at most this share of its declared width. */
+const MAX_SHRINK_SHARE = 0.1;
+
 export interface ColumnFillInput {
   /** DECLARED width of every column, in view order. Never a painted width. */
   widths: readonly number[];
   /** Indices that must keep their declared width exactly. */
   rigid: ReadonlySet<number>;
+  /** Indices that may grow but never shrink: a pill must never be clipped. */
+  noShrink?: ReadonlySet<number>;
   /** Row furniture outside `widths`: the row-header gutter + Actions column. */
   furnitureWidth: number;
   /** The scroll container's inner width (`clientWidth`). */
@@ -42,12 +59,14 @@ export interface ColumnFillInput {
 }
 
 /**
- * Surplus pixels per column index. Only positive entries appear; an empty map
- * means "declared widths already fill (or overflow) the container".
+ * Pixels added to (or, for a small overflow, taken from) each column, by index.
+ * No zero entries; an empty map means "declared widths already fill (or clearly
+ * overflow) the container".
  */
 export function computeColumnFill({
   widths,
   rigid,
+  noShrink,
   furnitureWidth,
   containerWidth,
 }: ColumnFillInput): Map<number, number> {
@@ -60,6 +79,7 @@ export function computeColumnFill({
   // Floor the container: a fractional target would leave a sub-pixel sliver of
   // dead strip or provoke a 1px horizontal scrollbar, and both read as a bug.
   const surplus = Math.floor(containerWidth) - declaredTotal;
+  if (surplus < 0 && -surplus <= FIT_TOLERANCE_PX) return shrinkToFit(widths, rigid, noShrink, -surplus);
   if (surplus < 1) return result;
 
   const flexible: number[] = [];
@@ -89,5 +109,33 @@ export function computeColumnFill({
   const remainder = surplus - assigned;
   if (remainder > 0) result.set(last, remainder);
 
+  return result;
+}
+
+/**
+ * Take `overflow` px from the flexible columns, proportionally to their width.
+ * All or nothing: when they cannot give it all, the table keeps its declared
+ * widths and scrolls — a partial shrink would leave the same small scroll.
+ */
+function shrinkToFit(
+  widths: readonly number[],
+  rigid: ReadonlySet<number>,
+  noShrink: ReadonlySet<number> | undefined,
+  overflow: number,
+): Map<number, number> {
+  const result = new Map<number, number>();
+  const room = widths.map((w, i) => (rigid.has(i) || noShrink?.has(i) ? 0 : Math.floor(w * MAX_SHRINK_SHARE)));
+  const totalRoom = room.reduce((sum, r) => sum + r, 0);
+  if (totalRoom < overflow) return result;
+  let left = overflow;
+  room.forEach((r, i) => {
+    const take = Math.min(Math.floor((overflow * r) / totalRoom), left);
+    if (take > 0) { result.set(i, -take); left -= take; }
+  });
+  // The rounding remainder, one px at a time from columns that still have room.
+  for (let i = 0; left > 0 && i < room.length; i++) {
+    const taken = -(result.get(i) ?? 0);
+    if (taken < room[i]) { result.set(i, -(taken + 1)); left -= 1; }
+  }
   return result;
 }
