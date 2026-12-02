@@ -60,6 +60,26 @@ describe('a pinned column is opaque (GEPARD-456)', () => {
     expect(beats(PINNED_HEADER, '.hot-appearance-v2.hot-container .hot-table th.hot-col-header')).toBeGreaterThan(0)
   })
 
+  // tms-ft after the first fix (w5:p4, 03.12): the row-select (checkbox) header is pinned by its inline style, not by
+  // data-sticky-*, and still let "Faktoring" through. The Actions header and the end slot are pinned the same way.
+  it('header cells pinned by their inline style are opaque too, and win over the "no fill" header rule', () => {
+    const noFill = '.hot-appearance-v2.hot-container .hot-table th.hot-row-header'
+    const noFillAt = css.replace(/\/\*[\s\S]*?\*\//g, '').indexOf(`${noFill} {\n  background: transparent`)
+    for (const sel of [
+      '.hot-appearance-v2.hot-container .hot-table th.hot-row-header',
+      '.hot-appearance-v2.hot-container .hot-table th.hot-col-header[data-actions-cell="true"]',
+      '.hot-appearance-v2.hot-container .hot-table th.hot-col-header.hot-header-end-slot',
+    ]) {
+      const opaque = rules.filter((r) => r.sel.split(/,(?![^(]*\))/).map((s) => s.trim()).includes(sel) && /background-color:\s*var\(--m3-surface-container-lowest\)/.test(r.body))
+      expect([sel, opaque.length]).toEqual([sel, 1])
+      // Same or higher specificity than the transparent header rule, and later in the file: the cascade picks it.
+      expect(beats(sel, '.hot-appearance-v2.hot-container .hot-table th.hot-col-header')).toBeGreaterThanOrEqual(0)
+    }
+    const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(stripped.lastIndexOf('th.hot-col-header.hot-header-end-slot {')).toBeGreaterThan(stripped.indexOf('th.hot-row-header {\n  background: transparent'))
+    expect(noFillAt === -1 || noFillAt < stripped.lastIndexOf('th.hot-col-header.hot-header-end-slot {')).toBe(true)
+  })
+
   it('the pinned edge cell clips its text sideways; only its divider overhangs vertically', () => {
     const edge = bodyOf('.hot-appearance-v2 td[data-frozen-edge="true"]')
     expect(edge).toMatch(/overflow-x:\s*clip/)
