@@ -144,4 +144,41 @@ describe('pollAllActiveJobs batching', () => {
     // 1 (unit batch) + 2 (unique vessels) = 3 — versus 3 unit + 3 vessel pre-batching.
     expect(checkRateLimit).toHaveBeenCalledTimes(3)
   })
+
+  it('scopes the due-jobs query to one terminal (lowercased) when terminalCode is given', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const em = {
+      fork() { return this },
+      async find(_e: unknown, where: Record<string, unknown>) { seen.push(where); return [] },
+      create: (_e: unknown, d: Record<string, unknown>) => ({ ...d }),
+      async flush() {},
+    }
+    const service = new TerminalTrackingService({
+      em: () => em as never,
+      eventBus: { emit: async () => {} } as never,
+      terminalRegistry: { get: () => ({}) } as never,
+      cacheService: { get: async () => null, set: async () => {} } as never,
+    })
+    const res = await service.pollAllActiveJobs('ten-1', 'org-1', 'BCT')
+    expect(seen[0]).toMatchObject({ tenantId: 'ten-1', organizationId: 'org-1', terminalCode: 'bct', status: 'active' })
+    expect(res).toMatchObject({ polled: 0 })
+  })
+
+  it('omits the terminal filter when terminalCode is not given (all terminals)', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const em = {
+      fork() { return this },
+      async find(_e: unknown, where: Record<string, unknown>) { seen.push(where); return [] },
+      create: (_e: unknown, d: Record<string, unknown>) => ({ ...d }),
+      async flush() {},
+    }
+    const service = new TerminalTrackingService({
+      em: () => em as never,
+      eventBus: { emit: async () => {} } as never,
+      terminalRegistry: { get: () => ({}) } as never,
+      cacheService: { get: async () => null, set: async () => {} } as never,
+    })
+    await service.pollAllActiveJobs('ten-1')
+    expect(seen[0]).not.toHaveProperty('terminalCode')
+  })
 })
