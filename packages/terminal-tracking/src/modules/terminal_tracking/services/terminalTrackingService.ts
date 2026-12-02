@@ -340,12 +340,15 @@ export class TerminalTrackingService {
     }
   }
 
-  async pollAllActiveJobs(tenantId: string, organizationId?: string): Promise<PollAllResult> {
+  async pollAllActiveJobs(tenantId: string, organizationId?: string, terminalCode?: string): Promise<PollAllResult> {
     const em = this.deps.em().fork()
     const now = new Date()
     const jobs = await em.find(TerminalTrackingJob, {
       tenantId,
       ...(organizationId ? { organizationId } : {}),
+      // Optional per-terminal scope, so a caller can run one terminal on its own cadence
+      // (e.g. a fast schedule for one terminal, a slow one for a rate-limited terminal).
+      ...(terminalCode ? { terminalCode: terminalCode.toLowerCase() } : {}),
       status: 'active',
       deletedAt: null,
       $or: [{ nextPollAt: null }, { nextPollAt: { $lte: now } }],

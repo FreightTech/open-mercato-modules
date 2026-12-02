@@ -10,7 +10,9 @@ function ensureScope(ctx: CommandRuntimeContext, tenantId: string, organizationI
   }
 }
 
-type PollAllInput = { tenantId: string; organizationId?: string }
+// `terminalCode` (optional) scopes the run to one terminal, so a caller can schedule each
+// terminal on its own cadence. Omitted = all terminals (unchanged behaviour).
+type PollAllInput = { tenantId: string; organizationId?: string; terminalCode?: string }
 type PollAllResult = { polled: number; newEvents: number; failed: number }
 
 const pollAllActiveJobs: CommandHandler<PollAllInput, PollAllResult> = {
@@ -18,16 +20,16 @@ const pollAllActiveJobs: CommandHandler<PollAllInput, PollAllResult> = {
   async execute(input, ctx) {
     ensureScope(ctx, input.tenantId, input.organizationId)
     const service = ctx.container.resolve<TerminalTrackingService>('terminalTrackingService')
-    return service.pollAllActiveJobs(input.tenantId, input.organizationId)
+    return service.pollAllActiveJobs(input.tenantId, input.organizationId, input.terminalCode)
   },
   buildLog({ result, input }) {
     return {
-      actionLabel: 'Poll all terminal tracking jobs',
+      actionLabel: input.terminalCode ? `Poll terminal tracking jobs (${input.terminalCode})` : 'Poll all terminal tracking jobs',
       resourceKind: 'terminal_tracking.tracking',
       resourceId: input.organizationId ?? input.tenantId,
       tenantId: input.tenantId,
       organizationId: input.organizationId,
-      details: { polled: result.polled, newEvents: result.newEvents, failed: result.failed },
+      details: { polled: result.polled, newEvents: result.newEvents, failed: result.failed, terminalCode: input.terminalCode ?? null },
     }
   },
 }
