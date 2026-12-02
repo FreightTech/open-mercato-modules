@@ -17,6 +17,19 @@ function joinUrl(base: string, path: string): string {
   return `${base.replace(/\/$/, '')}/${path.replace(/^\//, '')}`
 }
 
+/**
+ * Evenly space requests to this terminal at its configured rate
+ * (windowSeconds / maxRequests → ms between calls), so a poll cycle paces the
+ * /unit + vessel calls instead of firing the whole token budget in a burst,
+ * which trips N4 terminals' own 429 (seen on DCT/Baltic Hub). 0 = no pacing.
+ */
+function paceMsFor(config: ResolvedTerminalConfig): number {
+  const max = config.rateLimitRequests
+  const windowS = config.rateLimitWindowSeconds
+  if (!max || max <= 0 || !windowS || windowS <= 0) return 0
+  return Math.ceil((windowS / max) * 1000)
+}
+
 /** Parse an N4 JSON body, turning a malformed payload into a clear adapter error. */
 function parseN4Json(text: string, terminalCode: string, what: string): N4DataTableResponse {
   try {
@@ -51,7 +64,7 @@ export class N4TerminalAdapter implements TerminalAdapter {
     const { status, ok, text } = await n4Request(
       url,
       { method: 'GET', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } },
-      { proxyUrl: config.proxyUrl, label: `${config.terminalCode} /unit` },
+      { proxyUrl: config.proxyUrl, label: `${config.terminalCode} /unit`, minIntervalMs: paceMsFor(config) },
     )
     if (status === 401) {
       invalidateToken(config)
@@ -72,7 +85,7 @@ export class N4TerminalAdapter implements TerminalAdapter {
     const { status, ok, text } = await n4Request(
       url,
       { method: 'GET', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } },
-      { proxyUrl: config.proxyUrl, label: `${config.terminalCode} /VESSEL` },
+      { proxyUrl: config.proxyUrl, label: `${config.terminalCode} /VESSEL`, minIntervalMs: paceMsFor(config) },
     )
     if (status === 401) {
       invalidateToken(config)

@@ -8,7 +8,7 @@ vi.mock('undici', async (orig) => {
   return { ...actual, fetch: fetchMock }
 })
 
-import { n4Request, isTransientNetworkError } from '../http'
+import { n4Request, isTransientNetworkError, parseRetryAfterMs } from '../http'
 
 function socketClose(): TypeError {
   // Mirrors undici's mid-flight peer close: `TypeError: terminated` with an
@@ -94,5 +94,58 @@ describe('n4Request', () => {
     const init = fetchMock.mock.calls[0]?.[1] as { dispatcher?: unknown; signal?: unknown }
     expect(init?.dispatcher).toBeDefined()
     expect(init?.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('retries an HTTP 429 (rate limited), then succeeds', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
+      .mockResolvedValueOnce(new Response('{"ok":true}', { status: 200 }))
+
+    const res = await n4Request('https://t/unit', { method: 'GET' }, { rateLimitRetries: 2, retryBackoffMs: 0 })
+    expect(res).toEqual({ status: 200, ok: true, text: '{"ok":true}' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns the 429 (does not throw) once rate-limit retries are exhausted', async () => {
+    // Fresh Response per call — a body can only be read once (mirrors real fetch).
+    fetchMock.mockImplementation(() => new Response('nope', { status: 429 }))
+
+    const res = await n4Request('https://t/unit', { method: 'GET' }, { rateLimitRetries: 1, retryBackoffMs: 0 })
+    expect(res.status).toBe(429)
+    expect(res.ok).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(2) // 1 initial + 1 retry
+  })
+
+  it('honours a Retry-After: 0 header on a 429 without throwing', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response('slow down', { status: 429, headers: { 'Retry-After': '0' } }))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+
+    const res = await n4Request('https://t/unit', { method: 'GET' }, { rateLimitRetries: 1 })
+    expect(res.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('parseRetryAfterMs', () => {
+  it('parses delta-seconds, capped', () => {
+    expect(parseRetryAfterMs('5', 60_000)).toBe(5_000)
+    expect(parseRetryAfterMs('120', 60_000)).toBe(60_000) // capped
+    expect(parseRetryAfterMs('0', 60_000)).toBe(0)
+  })
+
+  it('parses an HTTP-date into a non-negative, capped wait', () => {
+    const ms = parseRetryAfterMs(new Date(Date.now() + 3_000).toUTCString(), 60_000)
+    expect(ms).not.toBeNull()
+    expect(ms!).toBeGreaterThanOrEqual(0)
+    expect(ms!).toBeLessThanOrEqual(60_000)
+    // A date in the past clamps to 0, never negative.
+    expect(parseRetryAfterMs(new Date(Date.now() - 10_000).toUTCString(), 60_000)).toBe(0)
+  })
+
+  it('returns null for absent or unparseable values (caller falls back to backoff)', () => {
+    expect(parseRetryAfterMs(null, 60_000)).toBeNull()
+    expect(parseRetryAfterMs(undefined, 60_000)).toBeNull()
+    expect(parseRetryAfterMs('soon', 60_000)).toBeNull()
   })
 })
