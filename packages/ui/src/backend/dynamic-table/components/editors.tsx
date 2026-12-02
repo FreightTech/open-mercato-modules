@@ -35,6 +35,20 @@ const EditorPortal: React.FC<{ children: React.ReactNode }> = ({ children }) => 
     );
 };
 
+/**
+ * Keeps an open editor popup inside the viewport by its REAL width. `calculatePopupPosition` can only
+ * clamp by the cell's width — the popup does not exist yet — so a calendar wider than its cell, opened
+ * from a cell in the last visible column, ran past the right edge (GEPARD-442, owner 02.12). Runs from
+ * the popup's ref, after React has applied its `left`, so every re-position is clamped too.
+ */
+export const keepInViewport = (el: HTMLElement | null, margin = 8) => {
+    if (!el) return;
+    const { left, width } = el.getBoundingClientRect();
+    const maxLeft = window.innerWidth - width - margin;
+    if (left > maxLeft) el.style.left = `${Math.max(margin, maxLeft)}px`;
+    else if (left < margin) el.style.left = `${margin}px`;
+};
+
 // Helper to calculate popup position
 const POPUP_MAX_HEIGHT = 340;
 
@@ -326,7 +340,7 @@ export const DateEditor: React.FC<BaseEditorProps> = ({
             {showCalendar && (
                 <EditorPortal>
                     <div
-                        ref={calendarRef}
+                        ref={(el) => { (calendarRef as React.MutableRefObject<HTMLDivElement | null>).current = el; keepInViewport(el); }}
                         className="hot-editor-popup hot-calendar-popup"
                         style={{
                             position: 'fixed',
@@ -546,7 +560,7 @@ export const DateTimeEditor: React.FC<BaseEditorProps> = ({
             {showPopup && (
                 <EditorPortal>
                     <div
-                        ref={popupRef}
+                        ref={(el) => { (popupRef as React.MutableRefObject<HTMLDivElement | null>).current = el; keepInViewport(el); }}
                         className="hot-editor-popup hot-calendar-popup hot-datetime-popup"
                         style={{
                             position: 'fixed',
@@ -905,7 +919,7 @@ export const DropdownEditor: React.FC<BaseEditorProps> = ({
             {showDropdown && filteredOptions.length > 0 && (
                 <EditorPortal>
                     <div
-                        ref={dropdownRef}
+                        ref={(el) => { (dropdownRef as React.MutableRefObject<HTMLDivElement | null>).current = el; keepInViewport(el); }}
                         className="hot-editor-popup hot-dropdown-popup"
                         style={{
                             position: 'fixed',
@@ -1111,7 +1125,7 @@ export const StaticMultiSelectEditor: React.FC<BaseEditorProps> = ({
             {showDropdown && options.length > 0 && (
                 <EditorPortal>
                     <div
-                        ref={dropdownRef}
+                        ref={(el) => { (dropdownRef as React.MutableRefObject<HTMLDivElement | null>).current = el; keepInViewport(el); }}
                         className="hot-editor-popup hot-multiselect-popup"
                         style={{
                             position: 'fixed',
@@ -1541,7 +1555,7 @@ export const MultiSelectEntitySearchEditor: React.FC<EntitySearchEditorProps> = 
             {showDropdown && (
                 <EditorPortal>
                     <div
-                        ref={dropdownRef}
+                        ref={(el) => { (dropdownRef as React.MutableRefObject<HTMLDivElement | null>).current = el; keepInViewport(el); }}
                         className="hot-editor-popup hot-dropdown-popup"
                         style={{
                             position: 'fixed',
