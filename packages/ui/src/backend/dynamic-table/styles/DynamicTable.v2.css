@@ -3008,6 +3008,12 @@
 [data-readonly-style="normal"] tr:hover > .hot-cell.read-only:where([data-sticky-left="true"], [data-sticky-right="true"]) {
   background-color: var(--m3-row-hover);
 }
-.hot-appearance-v2.hot-container .hot-table th.hot-col-header:is([data-sticky-left="true"], [data-sticky-right="true"]) {
+/* Header cells that are pinned by their own inline style, not by `data-sticky-*`: the row-select (checkbox) header
+   (sticky left), the Actions header and the header end slot (sticky right). On tms-ft the checkbox header let
+   "Faktoring" through ("ktoring" beside the box) — the same see-through as a pinned column's header. */
+.hot-appearance-v2.hot-container .hot-table th.hot-col-header:is([data-sticky-left="true"], [data-sticky-right="true"]),
+.hot-appearance-v2.hot-container .hot-table th.hot-row-header,
+.hot-appearance-v2.hot-container .hot-table th.hot-col-header[data-actions-cell="true"],
+.hot-appearance-v2.hot-container .hot-table th.hot-col-header.hot-header-end-slot {
   background-color: var(--m3-surface-container-lowest);
 }
