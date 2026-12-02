@@ -400,3 +400,102 @@ describe('Route Inference', () => {
     })
   })
 })
+
+describe('GEPARD-450: a transshipment port is never the destination', () => {
+  const ev = (id: string, eventType: 'TRANSPORT' | 'EQUIPMENT', eventCode: string, at: string, locationUnlocode: string) => ({
+    source: 'dcsa' as const,
+    sourceEventId: id,
+    eventType,
+    eventCode,
+    eventClassifierCode: 'ACT' as const,
+    eventDateTime: new Date(at),
+    locationUnlocode,
+    modeOfTransport: 'VESSEL' as const,
+    facilityTypeCode: 'POTE',
+  })
+  // The carrier's shape: ARRI only at the transshipment port, the final port has only the container's DISC.
+  const voyage = [
+    ev('1', 'EQUIPMENT', 'LOAD', '2026-08-17T22:24:00Z', 'CNDLC'),
+    ev('2', 'TRANSPORT', 'DEPA', '2026-08-17T22:42:00Z', 'CNDLC'),
+    ev('3', 'TRANSPORT', 'ARRI', '2026-08-24T19:42:00Z', 'CNNGB'),
+    ev('4', 'EQUIPMENT', 'DISC', '2026-08-25T15:59:00Z', 'CNNGB'),
+    ev('5', 'EQUIPMENT', 'LOAD', '2026-09-04T20:00:00Z', 'CNNGB'),
+    ev('6', 'TRANSPORT', 'DEPA', '2026-09-05T07:30:00Z', 'CNNGB'),
+    ev('7', 'EQUIPMENT', 'DISC', '2026-11-04T01:08:00Z', 'PLGDN'),
+  ]
+
+  it('takes the final port of discharge, not the last vessel arrival at the transshipment port', () => {
+    const result = inferRouteFromEvents(voyage)
+    expect(result.destinationUnlocode).toBe('PLGDN')
+    expect(result.confidence.destination).toBe('medium')
+    expect(result.originUnlocode).toBe('CNDLC')
+  })
+
+  it('leaves the destination unknown while the cargo is on its way after a transshipment', () => {
+    const underWay = voyage.slice(0, 6)
+    expect(inferRouteFromEvents(underWay).destinationUnlocode).toBeNull()
+  })
+
+  it('still takes a final vessel arrival when the carrier sends one', () => {
+    const withArri = [...voyage, ev('8', 'TRANSPORT', 'ARRI', '2026-11-03T12:00:00Z', 'PLGDN')]
+    const result = inferRouteFromEvents(withArri)
+    expect(result.destinationUnlocode).toBe('PLGDN')
+  })
+})
+
+describe('GEPARD-450 review: on-carriage and split bookings', () => {
+  const ev = (
+    id: string,
+    eventType: 'TRANSPORT' | 'EQUIPMENT',
+    eventCode: string,
+    at: string,
+    locationUnlocode: string,
+    modeOfTransport: 'VESSEL' | 'RAIL' | 'BARGE' = 'VESSEL',
+    equipmentReference?: string
+  ) => ({
+    source: 'dcsa' as const,
+    sourceEventId: id,
+    eventType,
+    eventCode,
+    eventClassifierCode: 'ACT' as const,
+    eventDateTime: new Date(at),
+    locationUnlocode,
+    modeOfTransport,
+    facilityTypeCode: 'POTE',
+    equipmentReference,
+  })
+
+  it('carrier rail from the port of discharge: the port stays the destination', () => {
+    const events = [
+      ev('1', 'TRANSPORT', 'DEPA', '2026-09-01T10:00:00Z', 'CNNGB'),
+      ev('2', 'TRANSPORT', 'ARRI', '2026-10-10T08:00:00Z', 'DEHAM'),
+      ev('3', 'EQUIPMENT', 'DISC', '2026-10-10T20:00:00Z', 'DEHAM'),
+      ev('4', 'EQUIPMENT', 'LOAD', '2026-10-13T09:00:00Z', 'DEHAM', 'RAIL'),
+      ev('5', 'TRANSPORT', 'ARRI', '2026-10-15T09:00:00Z', 'CZPRG', 'RAIL'),
+      ev('6', 'EQUIPMENT', 'DISC', '2026-10-15T11:00:00Z', 'CZPRG', 'RAIL'),
+    ]
+    const result = inferRouteFromEvents(events)
+    expect(result.destinationUnlocode).toBe('DEHAM')
+    expect(result.confidence.destination).toBe('high')
+  })
+
+  it('barge from the port of discharge: the port stays the destination', () => {
+    const events = [
+      ev('1', 'TRANSPORT', 'ARRI', '2026-10-10T08:00:00Z', 'NLRTM'),
+      ev('2', 'EQUIPMENT', 'DISC', '2026-10-10T20:00:00Z', 'NLRTM'),
+      ev('3', 'EQUIPMENT', 'LOAD', '2026-10-12T09:00:00Z', 'NLRTM', 'BARGE'),
+      ev('4', 'TRANSPORT', 'ARRI', '2026-10-14T09:00:00Z', 'DEDUI', 'BARGE'),
+    ]
+    expect(inferRouteFromEvents(events).destinationUnlocode).toBe('NLRTM')
+  })
+
+  it('split booking: a container still waiting at the transshipment port does not make it the destination', () => {
+    const events = [
+      ev('1', 'EQUIPMENT', 'DISC', '2026-09-20T10:00:00Z', 'SGSIN', 'VESSEL', 'AAAU0000001'),
+      ev('2', 'EQUIPMENT', 'LOAD', '2026-09-25T10:00:00Z', 'SGSIN', 'VESSEL', 'AAAU0000001'),
+      ev('3', 'EQUIPMENT', 'DISC', '2026-11-04T01:00:00Z', 'PLGDN', 'VESSEL', 'AAAU0000001'),
+      ev('4', 'EQUIPMENT', 'DISC', '2026-11-06T10:00:00Z', 'SGSIN', 'VESSEL', 'BBBU0000002'),
+    ]
+    expect(inferRouteFromEvents(events).destinationUnlocode).toBe('PLGDN')
+  })
+})

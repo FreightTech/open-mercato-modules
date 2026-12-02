@@ -1139,6 +1139,7 @@ export class TrackingService {
         eventDateTimeOffset: event.eventDateTimeOffset,
         eventCreatedDateTime: event.eventCreatedDateTime,
         locationUnlocode: event.locationUnlocode,
+        modeOfTransport: event.modeOfTransport,
       })),
       context,
     )
