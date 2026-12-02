@@ -383,9 +383,14 @@
    not `::after` — because data cells already use `::after` for the range-selection
    outline; the cell's `overflow:hidden` (text ellipsis) is relaxed to `visible`
    so the overhang isn't clipped (text still ellipses via the inner `.cell-content`,
-   which keeps its own overflow). */
+   which keeps its own overflow).
+   GEPARD-456: only VERTICALLY. A column with its own renderer has no `.cell-content`, so with `overflow: visible`
+   its text ran out of the pinned cell over the column beside it (RFS 'Klient' frozen: the client's name across
+   the delivery date). `clip` on x keeps the text inside the cell; the line sits at right:0, inside the box, and
+   its ±4px overhang is on y, which stays visible (clip, unlike hidden, may pair with visible). */
 .hot-appearance-v2 td[data-frozen-edge="true"] {
-  overflow: visible;
+  overflow-x: clip;
+  overflow-y: visible;
 }
 .hot-appearance-v2[data-frozen-shadow="true"] td[data-frozen-edge="true"]::before {
   content: "";
@@ -2988,3 +2993,21 @@
 .hot-config-panel.hot-appearance-v2 .hot-config-panel-save > div:first-child { flex: 1 1 260px; max-width: none; }
 .hot-config-panel.hot-appearance-v2 .hot-config-save-colors { gap: 6px; min-height: 36px; align-items: center; }
 .hot-config-panel.hot-appearance-v2 .hot-config-save-color-btn { width: 20px !important; height: 20px !important; }
+
+/* GEPARD-456 (owner 02.12, a widget table on TMS, dark): a PINNED column — frozen from the column menu, or sticky
+   by its definition — and its header cell stay put while the other columns scroll UNDER them, so they must be
+   opaque. Two rules left them see-through: a read-only cell in the default 'normal' read-only style has no fill
+   (DynamicTable.css: transparent, so the row's hover layer on the <tr> shows), and a v2 header cell has no fill
+   (the sticky header bar paints it). A pinned cell therefore paints the well itself; a hovered row repaints it
+   with the same opaque hover token the <tr> uses. Specificity stays BELOW the zebra stripe (0,4,3) and the
+   selected / range / annotation rules (!important), so those still colour a pinned cell like the rest of its row. */
+[data-readonly-style="normal"] .hot-cell.read-only:is([data-sticky-left="true"], [data-sticky-right="true"]) {
+  background-color: var(--m3-surface-container-lowest);
+}
+/* :where — (0,4,1): above the pinned rule (0,4,0), below the stripe (0,4,3), which keeps its colour as unpinned cells do. */
+[data-readonly-style="normal"] tr:hover > .hot-cell.read-only:where([data-sticky-left="true"], [data-sticky-right="true"]) {
+  background-color: var(--m3-row-hover);
+}
+.hot-appearance-v2.hot-container .hot-table th.hot-col-header:is([data-sticky-left="true"], [data-sticky-right="true"]) {
+  background-color: var(--m3-surface-container-lowest);
+}
