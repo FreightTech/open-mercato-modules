@@ -37,9 +37,8 @@ function isNonPortLocation(facilityTypeCode: string | null | undefined): boolean
  *
  * Strategy for DESTINATION:
  * 1. Last EST/PLN ARRI event at a port terminal (POTE/INTE) → high confidence
- * 2. Last ACT ARRI on VESSEL at a port terminal → high confidence
- * 3. Last DISC event at a port terminal → medium confidence
- * 4. Fallback: Last ARRI/DISC at any location (when no port data available)
+ * 2. The later of the last ACT vessel ARRI and the last ACT DISC, unless the cargo was loaded again at that port
+ *    afterwards (a transshipment) → high for an ARRI, medium for a DISC; otherwise unknown
  *
  * IMPORTANT: We filter by facilityTypeCode to exclude client locations (CLOC)
  * and depots (DEPO) which are inland delivery points, not ports.
@@ -99,39 +98,39 @@ export function inferRouteFromEvents(events: CarrierFetchedEvent[]): InferredRou
     result.confidence.destination = 'high'
   }
 
-  // Strategy 2: Look for last ACT ARRI on VESSEL, excluding known non-port locations
+  // Strategy 2: the last port where cargo actually came off a vessel — an ACT vessel ARRI or an ACT DISC, whichever
+  // is LATER — and was not loaded onto a vessel there again afterwards. GEPARD-450: carriers (MSC) often send no ARRI
+  // at the final port, only the container's DISC there; taking the last ARRI alone made a transshipment port (Ningbo,
+  // Singapore) the destination and its arrival the ATA. A port the cargo was reloaded at is a transshipment, never
+  // the destination: with nothing after it the voyage is still under way and the destination stays unknown.
   if (!result.destinationUnlocode) {
-    const actArriEvents = sortedEvents.filter(
+    const actArrivals = sortedEvents.filter(
       (e) =>
-        e.eventType === 'TRANSPORT' &&
-        e.eventCode === 'ARRI' &&
         e.eventClassifierCode === 'ACT' &&
-        e.modeOfTransport === 'VESSEL' &&
         e.locationUnlocode &&
-        !isNonPortLocation(e.facilityTypeCode)
+        !isNonPortLocation(e.facilityTypeCode) &&
+        ((e.eventType === 'TRANSPORT' && e.eventCode === 'ARRI' && e.modeOfTransport === 'VESSEL') ||
+          (e.eventType === 'EQUIPMENT' && e.eventCode === 'DISC' && (!e.modeOfTransport || e.modeOfTransport === 'VESSEL')))
     )
-
-    if (actArriEvents.length > 0) {
-      const lastArri = actArriEvents[actArriEvents.length - 1]
-      result.destinationUnlocode = lastArri.locationUnlocode!
-      result.confidence.destination = 'high'
-    }
-  }
-
-  // Strategy 3: Look for last DISC event, excluding known non-port locations
-  if (!result.destinationUnlocode) {
-    const discEvents = sortedEvents.filter(
-      (e) =>
-        e.eventType === 'EQUIPMENT' &&
-        e.eventCode === 'DISC' &&
-        e.locationUnlocode &&
-        !isNonPortLocation(e.facilityTypeCode)
-    )
-
-    if (discEvents.length > 0) {
-      const lastDisc = discEvents[discEvents.length - 1]
-      result.destinationUnlocode = lastDisc.locationUnlocode!
-      result.confidence.destination = 'medium'
+    const last = actArrivals[actArrivals.length - 1]
+    if (last) {
+      const port = last.locationUnlocode!.toUpperCase()
+      const reloadedThere = sortedEvents.some(
+        (e) =>
+          e.eventType === 'EQUIPMENT' &&
+          e.eventCode === 'LOAD' &&
+          e.eventClassifierCode === 'ACT' &&
+          (e.locationUnlocode ?? '').toUpperCase() === port &&
+          e.eventDateTime.getTime() > last.eventDateTime.getTime()
+      )
+      if (!reloadedThere) {
+        result.destinationUnlocode = last.locationUnlocode!
+        // High when the vessel's own arrival at that port was reported, medium on the container's discharge alone.
+        const vesselArrived = actArrivals.some(
+          (e) => e.eventCode === 'ARRI' && (e.locationUnlocode ?? '').toUpperCase() === port
+        )
+        result.confidence.destination = vesselArrived ? 'high' : 'medium'
+      }
     }
   }
 

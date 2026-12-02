@@ -329,3 +329,43 @@ describe('time-extraction', () => {
     })
   })
 })
+
+describe('GEPARD-450: the arrival is at the final port, never at a transshipment port', () => {
+  const ev = (eventCode: string, at: string, locationUnlocode: string) => ({
+    eventCode,
+    eventClassifierCode: 'ACT' as const,
+    eventDateTime: new Date(at),
+    locationUnlocode,
+  })
+  const voyage = [
+    ev('LOAD', '2026-08-17T22:24:00Z', 'CNDLC'),
+    ev('DEPA', '2026-08-17T22:42:00Z', 'CNDLC'),
+    ev('ARRI', '2026-08-24T19:42:00Z', 'CNNGB'),
+    ev('DISC', '2026-08-25T15:59:00Z', 'CNNGB'),
+    ev('LOAD', '2026-09-04T20:00:00Z', 'CNNGB'),
+    ev('DEPA', '2026-09-05T07:30:00Z', 'CNNGB'),
+    ev('DISC', '2026-11-04T01:08:00Z', 'PLGDN'),
+  ]
+
+  it('with no vessel arrival at the destination, the discharge there is the arrival', () => {
+    const result = extractShipmentTimes(voyage, { originUnlocode: 'CNDLC', destinationUnlocode: 'PLGDN' })
+    expect(result.ata).toEqual(new Date('2026-11-04T01:08:00Z'))
+    expect(result.atd).toEqual(new Date('2026-08-17T22:42:00Z'))
+  })
+
+  it('a vessel arrival at the destination wins over the discharge', () => {
+    const withArri = [...voyage, ev('ARRI', '2026-11-03T12:00:00Z', 'PLGDN')]
+    const result = extractShipmentTimes(withArri, { originUnlocode: 'CNDLC', destinationUnlocode: 'PLGDN' })
+    expect(result.ata).toEqual(new Date('2026-11-03T12:00:00Z'))
+  })
+
+  it('with the destination unknown, an arrival followed by a reload is not the arrival', () => {
+    const result = extractShipmentTimes(voyage.slice(0, 6), {})
+    expect(result.ata).toBeUndefined()
+  })
+
+  it('a discharge at a transshipment port is not the arrival at the destination', () => {
+    const result = extractShipmentTimes(voyage.slice(0, 6), { originUnlocode: 'CNDLC', destinationUnlocode: 'PLGDN' })
+    expect(result.ata).toBeUndefined()
+  })
+})
