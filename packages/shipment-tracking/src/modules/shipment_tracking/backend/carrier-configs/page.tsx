@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Page, PageBody } from '@freighttech/ui/backend/Page'
 import { BooleanIcon } from '@freighttech/ui/backend/ValueIcons'
 import {
@@ -23,11 +23,12 @@ import {
 import { Button } from '@freighttech/ui/primitives/button'
 import { Button as ButtonV2 } from '@freighttech/ui/primitives-v2'
 import { Input } from '@freighttech/ui/primitives/input'
+import { Textarea } from '@freighttech/ui/primitives/textarea'
 import { Label } from '@freighttech/ui/primitives/label'
 import { Checkbox } from '@freighttech/ui/primitives/checkbox'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@freighttech/ui/primitives/card'
 import { Badge } from '@freighttech/ui/primitives/badge'
-import { Loader2, CheckCircle2, XCircle, Shield, Plus } from 'lucide-react'
+import { Loader2, CheckCircle2, XCircle, Shield, Plus, UploadCloud } from 'lucide-react'
 import { ShipsGoConfigSection } from '../../components/ShipsGoConfigSection'
 
 // ─── Carrier specs ───────────────────────────────────────────
@@ -36,7 +37,10 @@ import { ShipsGoConfigSection } from '../../components/ShipsGoConfigSection'
 // fixed set of auth_config keys and a default events endpoint (the value the
 // adapter falls back to when apiEndpoint is null). ShipsGo is intentionally
 // absent — it has its own dedicated config section, not a carrier-configs row.
-type CredField = { key: string; label: string; secret?: boolean; placeholder?: string; optional?: boolean }
+// `multiline` renders a visible, pasteable textarea instead of a single-line
+// input — used for long values like a base64 PFX certificate, where a masked
+// one-line field makes it impossible to tell a mis-paste from the right cert.
+type CredField = { key: string; label: string; secret?: boolean; placeholder?: string; optional?: boolean; multiline?: boolean }
 
 type CarrierSpec = {
   value: string
@@ -70,7 +74,7 @@ const CARRIER_SPECS: CarrierSpec[] = [
       { key: 'scope', label: 'Scope' },
       { key: 'token_url', label: 'Token URL' },
       { key: 'aud', label: 'Audience', optional: true, placeholder: 'defaults to Token URL' },
-      { key: 'certificate_base64', label: 'Certificate (base64 PFX)', secret: true },
+      { key: 'certificate_base64', label: 'Certificate (base64 PFX)', multiline: true, placeholder: 'Paste the base64 of the PFX (single leaf cert, empty password)' },
     ],
   },
   {
@@ -124,6 +128,111 @@ function credentialFieldsFor(carrierCode: string, authConfig?: Record<string, un
   if (spec) return spec.credentials
   const keys = authConfig ? Object.keys(authConfig) : []
   return keys.map((k) => ({ key: k, label: k, secret: /secret|password|key|token|cert/i.test(k) }))
+}
+
+/** Read a file as base64 (no data-URL prefix) using the browser FileReader. */
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(reader.error ?? new Error('read failed'))
+    reader.onload = () => {
+      const res = String(reader.result ?? '')
+      const comma = res.indexOf(',')
+      resolve((comma >= 0 ? res.slice(comma + 1) : res).trim())
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
+/**
+ * Field for a long binary credential supplied as base64 (e.g. an MSC PFX).
+ * Accepts a drag-and-dropped or picked `.pfx`/`.p12` — read client-side and
+ * base64-encoded straight into the value — and keeps a textarea so the result
+ * stays visible/editable and can still be pasted by hand.
+ */
+function CertDropzone({
+  id,
+  value,
+  placeholder,
+  onValue,
+  t,
+}: {
+  id: string
+  value: string
+  placeholder?: string
+  onValue: (v: string) => void
+  t: (key: string, fallback: string) => string
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [dragging, setDragging] = useState(false)
+  const loadFile = useCallback(
+    async (file: File | null | undefined) => {
+      if (!file) return
+      try {
+        onValue(await fileToBase64(file))
+        flash(t('shipment_tracking.carrier_configs.cert.loaded', 'Certificate loaded and base64-encoded'), 'success')
+      } catch {
+        flash(t('shipment_tracking.carrier_configs.cert.readError', 'Could not read the certificate file'), 'error')
+      }
+    },
+    [onValue, t],
+  )
+  return (
+    <div className="grid gap-1.5">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => inputRef.current?.click()}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            inputRef.current?.click()
+          }
+        }}
+        onDragOver={(event) => {
+          event.preventDefault()
+          setDragging(true)
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault()
+          setDragging(false)
+          void loadFile(event.dataTransfer.files?.[0])
+        }}
+        className={`flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed px-3 py-4 text-center text-xs transition-colors ${
+          dragging ? 'border-primary bg-primary/5 text-primary' : 'text-muted-foreground hover:border-foreground/40'
+        }`}
+      >
+        <UploadCloud className="h-4 w-4 shrink-0" />
+        <span>
+          {t(
+            'shipment_tracking.carrier_configs.cert.drop',
+            'Drop the .pfx file here or click to choose — it is base64-encoded automatically',
+          )}
+        </span>
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".pfx,.p12"
+        className="hidden"
+        onChange={(event) => {
+          void loadFile(event.target.files?.[0])
+          event.target.value = ''
+        }}
+      />
+      <Textarea
+        id={id}
+        rows={6}
+        autoComplete="off"
+        spellCheck={false}
+        className="font-mono text-xs break-all"
+        value={value}
+        onChange={(event) => onValue(event.target.value)}
+        placeholder={placeholder}
+      />
+    </div>
+  )
 }
 
 // ─── Carrier Config Types ────────────────────────────────────
@@ -855,14 +964,24 @@ export default function TrackingAuthConfigPage() {
                     {t(`shipment_tracking.carrier_configs.cred.${f.key}`, f.label)}
                     {f.optional ? ` (${t('common.optional', 'optional')})` : ''}
                   </Label>
-                  <Input
-                    id={`cred-${f.key}`}
-                    type={f.secret ? 'password' : 'text'}
-                    autoComplete="off"
-                    value={form.credentials[f.key] ?? ''}
-                    onChange={(event) => setCredential(f.key, event.target.value)}
-                    placeholder={f.placeholder}
-                  />
+                  {f.multiline ? (
+                    <CertDropzone
+                      id={`cred-${f.key}`}
+                      value={form.credentials[f.key] ?? ''}
+                      placeholder={f.placeholder}
+                      onValue={(v) => setCredential(f.key, v)}
+                      t={t}
+                    />
+                  ) : (
+                    <Input
+                      id={`cred-${f.key}`}
+                      type={f.secret ? 'password' : 'text'}
+                      autoComplete="off"
+                      value={form.credentials[f.key] ?? ''}
+                      onChange={(event) => setCredential(f.key, event.target.value)}
+                      placeholder={f.placeholder}
+                    />
+                  )}
                 </div>
               ))}
 
