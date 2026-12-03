@@ -23,6 +23,7 @@ import {
 import { Button } from '@freighttech/ui/primitives/button'
 import { Button as ButtonV2 } from '@freighttech/ui/primitives-v2'
 import { Input } from '@freighttech/ui/primitives/input'
+import { Textarea } from '@freighttech/ui/primitives/textarea'
 import { Label } from '@freighttech/ui/primitives/label'
 import { Checkbox } from '@freighttech/ui/primitives/checkbox'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@freighttech/ui/primitives/card'
@@ -36,7 +37,10 @@ import { ShipsGoConfigSection } from '../../components/ShipsGoConfigSection'
 // fixed set of auth_config keys and a default events endpoint (the value the
 // adapter falls back to when apiEndpoint is null). ShipsGo is intentionally
 // absent — it has its own dedicated config section, not a carrier-configs row.
-type CredField = { key: string; label: string; secret?: boolean; placeholder?: string; optional?: boolean }
+// `multiline` renders a visible, pasteable textarea instead of a single-line
+// input — used for long values like a base64 PFX certificate, where a masked
+// one-line field makes it impossible to tell a mis-paste from the right cert.
+type CredField = { key: string; label: string; secret?: boolean; placeholder?: string; optional?: boolean; multiline?: boolean }
 
 type CarrierSpec = {
   value: string
@@ -70,7 +74,7 @@ const CARRIER_SPECS: CarrierSpec[] = [
       { key: 'scope', label: 'Scope' },
       { key: 'token_url', label: 'Token URL' },
       { key: 'aud', label: 'Audience', optional: true, placeholder: 'defaults to Token URL' },
-      { key: 'certificate_base64', label: 'Certificate (base64 PFX)', secret: true },
+      { key: 'certificate_base64', label: 'Certificate (base64 PFX)', multiline: true, placeholder: 'Paste the base64 of the PFX (single leaf cert, empty password)' },
     ],
   },
   {
@@ -855,14 +859,27 @@ export default function TrackingAuthConfigPage() {
                     {t(`shipment_tracking.carrier_configs.cred.${f.key}`, f.label)}
                     {f.optional ? ` (${t('common.optional', 'optional')})` : ''}
                   </Label>
-                  <Input
-                    id={`cred-${f.key}`}
-                    type={f.secret ? 'password' : 'text'}
-                    autoComplete="off"
-                    value={form.credentials[f.key] ?? ''}
-                    onChange={(event) => setCredential(f.key, event.target.value)}
-                    placeholder={f.placeholder}
-                  />
+                  {f.multiline ? (
+                    <Textarea
+                      id={`cred-${f.key}`}
+                      rows={6}
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="font-mono text-xs break-all"
+                      value={form.credentials[f.key] ?? ''}
+                      onChange={(event) => setCredential(f.key, event.target.value)}
+                      placeholder={f.placeholder}
+                    />
+                  ) : (
+                    <Input
+                      id={`cred-${f.key}`}
+                      type={f.secret ? 'password' : 'text'}
+                      autoComplete="off"
+                      value={form.credentials[f.key] ?? ''}
+                      onChange={(event) => setCredential(f.key, event.target.value)}
+                      placeholder={f.placeholder}
+                    />
+                  )}
                 </div>
               ))}
 
