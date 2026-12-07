@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { CoscoAdapter } from '../lib/adapters/cosco'
+import { CoscoAdapter, OoclAdapter } from '../lib/adapters/cosco'
 
 /**
  * COSCO equipmentReference mapping.
@@ -92,5 +92,45 @@ describe('CoscoAdapter equipmentReference mapping', () => {
     )
     expect(containers.size).toBeGreaterThanOrEqual(1)
     expect(containers.has('CSNU1234567')).toBe(true)
+  })
+})
+
+describe('OoclAdapter reuses the CargoSmart CTVC flow with OOLU defaults', () => {
+  it('TC-TRACK-OOCL-001: carrier code is oocl', () => {
+    expect(new OoclAdapter().carrierCode).toBe('oocl')
+    expect(new CoscoAdapter().carrierCode).toBe('cosco')
+  })
+
+  it('TC-TRACK-OOCL-002: posts to the OOLU endpoint with SCAC OOLU when the config omits them', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => CARGOSMART_RESPONSE, text: async () => '' }))
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+
+    // app_key + customer_id only — no scac_code, no apiEndpoint: the OOCL defaults must apply.
+    const { events } = await new OoclAdapter().fetchEvents({
+      referenceType: 'booking',
+      referenceValue: '6507384150',
+      authConfig: { app_key: 'k', customer_id: 'c' },
+    })
+
+    expect(events.length).toBe(2)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('https://apis.cargosmart.com/openapi/cs2/ctvc/OOLU')
+    expect(JSON.parse(String(init.body))).toMatchObject({ scacCode: 'OOLU', customerID: 'c', bookingNumber: '6507384150' })
+  })
+
+  it('TC-TRACK-OOCL-003: an explicit apiEndpoint and scac_code still win', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => CARGOSMART_RESPONSE, text: async () => '' }))
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+
+    await new OoclAdapter().fetchEvents({
+      referenceType: 'container',
+      referenceValue: 'OOLU1234567',
+      apiEndpoint: 'https://example.test/ctvc/OOLU',
+      authConfig: { app_key: 'k', customer_id: 'c', scac_code: 'OOCL' },
+    })
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('https://example.test/ctvc/OOLU')
+    expect(JSON.parse(String(init.body))).toMatchObject({ scacCode: 'OOCL' })
   })
 })

@@ -12,7 +12,10 @@ import type {
 } from './cosco-types'
 import { withCarrierApiSpan } from '../logger'
 
-const EVENTS_URL = 'https://apis.cargosmart.com/openapi/cs2/ctvc/COSU'
+// COSCO and OOCL are both on CargoSmart's open API (CTVC). The flow is identical;
+// only the SCAC and the trailing endpoint segment differ (COSU vs OOLU).
+const COSU_EVENTS_URL = 'https://apis.cargosmart.com/openapi/cs2/ctvc/COSU'
+const OOLU_EVENTS_URL = 'https://apis.cargosmart.com/openapi/cs2/ctvc/OOLU'
 
 type CoscoAuthConfig = {
   app_key: string
@@ -20,12 +23,12 @@ type CoscoAuthConfig = {
   customer_id: string
 }
 
-function getAuth(authConfig: Record<string, unknown> | null | undefined): CoscoAuthConfig {
+function getAuth(authConfig: Record<string, unknown> | null | undefined, defaultScac: string): CoscoAuthConfig {
   const appKey = authConfig?.app_key as string | undefined
-  const scacCode = (authConfig?.scac_code as string) ?? 'COSU'
+  const scacCode = (authConfig?.scac_code as string) ?? defaultScac
   const customerId = authConfig?.customer_id as string | undefined
   if (!appKey || !customerId) {
-    throw new Error('Cosco authConfig requires app_key and customer_id')
+    throw new Error('CargoSmart authConfig requires app_key and customer_id')
   }
   return { app_key: appKey, scac_code: scacCode, customer_id: customerId }
 }
@@ -261,9 +264,32 @@ function processCoscoResponse(
   })
 }
 
+export type CoscoAdapterOptions = {
+  /** Registry key for this carrier. Default 'cosco'. */
+  carrierCode?: string
+  /** SCAC sent to CargoSmart when the config omits one. Default 'COSU'. */
+  defaultScac?: string
+  /** Endpoint used when the carrier config has no apiEndpoint. Default the COSU endpoint. */
+  eventsUrl?: string
+  /** Human label in test-connection messages. Default 'Cosco'. */
+  label?: string
+}
+
 export class CoscoAdapter implements CarrierAdapter {
-  readonly carrierCode = 'cosco'
+  readonly carrierCode: string
   readonly supportedReferenceTypes: TrackingReferenceType[] = ['container', 'booking', 'bol']
+  private readonly defaultScac: string
+  private readonly eventsUrl: string
+  private readonly label: string
+
+  // Optional opts let OOCL (and any other CargoSmart CTVC line) reuse this flow;
+  // `new CoscoAdapter()` is unchanged — COSCO, SCAC COSU, the COSU endpoint.
+  constructor(opts: CoscoAdapterOptions = {}) {
+    this.carrierCode = opts.carrierCode ?? 'cosco'
+    this.defaultScac = opts.defaultScac ?? 'COSU'
+    this.eventsUrl = opts.eventsUrl ?? COSU_EVENTS_URL
+    this.label = opts.label ?? 'Cosco'
+  }
 
   async fetchEvents(input: {
     referenceType: TrackingReferenceType
@@ -279,14 +305,14 @@ export class CoscoAdapter implements CarrierAdapter {
         referenceValue: input.referenceValue,
       },
       async (span) => {
-        const auth = getAuth(input.authConfig)
+        const auth = getAuth(input.authConfig, this.defaultScac)
         const payload = {
           ...buildCoscoPayload(input.referenceValue, input.referenceType),
           scacCode: auth.scac_code,
           customerID: auth.customer_id,
         }
 
-        const response = await fetch(input.apiEndpoint ?? EVENTS_URL, {
+        const response = await fetch(input.apiEndpoint ?? this.eventsUrl, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -299,7 +325,7 @@ export class CoscoAdapter implements CarrierAdapter {
 
         if (!response.ok) {
           const errorText = await response.text().catch(() => 'unknown')
-          throw new Error(`Cosco API error (${response.status}): ${errorText}`)
+          throw new Error(`${this.label} API error (${response.status}): ${errorText}`)
         }
 
         const data = await response.json()
@@ -326,14 +352,25 @@ export class CoscoAdapter implements CarrierAdapter {
   }): Promise<CarrierAdapterTestResult> {
     const start = Date.now()
     try {
-      const auth = getAuth(input.authConfig)
+      const auth = getAuth(input.authConfig, this.defaultScac)
       if (!auth.app_key || !auth.customer_id) {
         throw new Error('Missing credentials')
       }
-      return { success: true, message: 'Cosco credentials validated', latencyMs: Date.now() - start }
+      return { success: true, message: `${this.label} credentials validated`, latencyMs: Date.now() - start }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'
-      return { success: false, message: `Cosco connection failed: ${message}`, latencyMs: Date.now() - start }
+      return { success: false, message: `${this.label} connection failed: ${message}`, latencyMs: Date.now() - start }
     }
+  }
+}
+
+/**
+ * OOCL rides the same CargoSmart CTVC flow as COSCO; only the SCAC (OOLU) and the
+ * endpoint segment differ. Registered under its own carrier code so an OOCL carrier
+ * config stays separate from COSCO's.
+ */
+export class OoclAdapter extends CoscoAdapter {
+  constructor() {
+    super({ carrierCode: 'oocl', defaultScac: 'OOLU', eventsUrl: OOLU_EVENTS_URL, label: 'OOCL' })
   }
 }
