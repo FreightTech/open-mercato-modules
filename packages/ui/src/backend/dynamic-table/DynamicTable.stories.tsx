@@ -315,3 +315,55 @@ export const EmptyBecauseTheRequestFailed: StoryObj = {
         );
     },
 };
+
+// ============================================================================
+// GEPARD-491 — the header row over scrolled rows
+// ============================================================================
+//
+// A grid wider than its pane (fourteen 160 px columns), the first column pinned, row checkboxes, row actions and
+// 80 rows. Scroll down AND sideways: the header row must stay opaque across its whole width, in light and in dark.
+// Before 0.14.52 the header bar was only as wide as the pane's visible width, so past the first screen the rows
+// showed through the header cells.
+
+const statusBadges = { Active: 'success', Inactive: 'neutral', Pending: 'warning', 'On Leave': 'info' } as const;
+const gepard491Columns: ColumnDef[] = [
+    { data: 'name', title: 'Name', width: 160, sticky: 'left' },
+    { data: 'email', title: 'Email', width: 220, mono: true },
+    { data: 'department', title: 'Department', width: 150 },
+    { data: 'country', title: 'Country', width: 140 },
+    { data: 'role', title: 'Role', width: 140 },
+    { data: 'startDate', title: 'Start Date', width: 140, mono: true },
+    { data: 'salary', title: 'Salary', width: 140, type: 'numeric', mono: true, align: 'right' },
+    // Badge columns across the far end: a badge under a see-through header is what the owner saw.
+    ...[1, 2, 3, 4, 5].map((n) => ({ data: `status${n}`, title: `Status ${n}`, width: 140, badge: true, badgeMap: statusBadges })),
+];
+
+const HeaderOverScrolledRowsDemo = () => {
+    const tableRef = useRef<HTMLDivElement>(null);
+    const [data] = useState(() => generateData(80).map((r, i) => ({
+        ...r,
+        ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`status${n}`, ['Active', 'Inactive', 'Pending', 'On Leave'][(i + n) % 4]])),
+    })));
+    return (
+        <div style={{ maxWidth: 900 }}>
+            <DynamicTable
+                tableRef={tableRef}
+                striped
+                data={data}
+                columns={gepard491Columns}
+                colHeaders
+                rowSelection
+                height={420}
+                tableName="Containers"
+                idColumnName="id"
+                rowActions={getRowActions}
+            />
+        </div>
+    );
+};
+
+export const HeaderOverScrolledRows: StoryObj = {
+    name: 'Header over scrolled rows (GEPARD-491)',
+    parameters: { backgrounds: { default: 'figma-surface' } },
+    render: () => <HeaderOverScrolledRowsDemo />,
+};

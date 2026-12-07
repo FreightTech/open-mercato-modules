@@ -2852,11 +2852,14 @@
   background-color: var(--m3-row-hover);
 }
 
-/* Header: no fill, a stronger rule under it, thin separators between
-   columns — and no rounded bar ends. */
+/* Header: the grid's own surface (no grey bar), a stronger rule under it, thin
+   separators between columns — and no rounded bar ends.
+   GEPARD-491: the cell paints that surface ITSELF. It was `transparent`, left to
+   the sticky bar behind it, and wherever the bar did not reach (scrolled
+   sideways past the first screen) the rows showed through the header. */
 .hot-appearance-v2.hot-container .hot-table th.hot-col-header,
 .hot-appearance-v2.hot-container .hot-table th.hot-row-header {
-  background: transparent;
+  background: var(--m3-surface-container-lowest);
   border-bottom: 1px solid color-mix(in srgb, var(--m3-on-surface-variant) 40%, var(--m3-outline-variant));
   border-right: 1px solid var(--m3-outline-variant);
 }
@@ -2997,8 +3000,8 @@
 /* GEPARD-456 (owner 02.12, a widget table on TMS, dark): a PINNED column — frozen from the column menu, or sticky
    by its definition — and its header cell stay put while the other columns scroll UNDER them, so they must be
    opaque. Two rules left them see-through: a read-only cell in the default 'normal' read-only style has no fill
-   (DynamicTable.css: transparent, so the row's hover layer on the <tr> shows), and a v2 header cell has no fill
-   (the sticky header bar paints it). A pinned cell therefore paints the well itself; a hovered row repaints it
+   (DynamicTable.css: transparent, so the row's hover layer on the <tr> shows), and a v2 header cell had no fill
+   (the sticky header bar painted it; since GEPARD-491 every header cell paints the surface itself). A pinned cell therefore paints the well itself; a hovered row repaints it
    with the same opaque hover token the <tr> uses. Specificity stays BELOW the zebra stripe (0,4,3) and the
    selected / range / annotation rules (!important), so those still colour a pinned cell like the rest of its row. */
 [data-readonly-style="normal"] .hot-cell.read-only:is([data-sticky-left="true"], [data-sticky-right="true"]) {

@@ -763,6 +763,11 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
       <div
         ref={headersElRef}
         className="hot-headers-sticky"
+        /* GEPARD-491 — the bar paints the header row's background, so it must be as wide as that row. As a plain
+           block it was only as wide as the scroller's VISIBLE width: scrolled sideways, every header cell past the
+           first screen had nothing behind it and the rows showed through. Never narrower than the scroller either
+           (a grid narrower than its pane). The totals footer is sized the same way. */
+        style={{ width: `${totalWidth}px`, minWidth: '100%' }}
         data-reordering={reorder?.active || undefined}
         onMouseDown={onMouseDown}
         onMouseMove={onMouseMove}
