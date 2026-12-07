@@ -225,6 +225,49 @@ export const DynamicTableStory: StoryObj = {
 };
 
 // ============================================================================
+// 0.14.51 — a list table whose person has no named view yet
+// ============================================================================
+//
+// The page keeps saved views (`savedPerspectives` is passed) but the list is empty: the row shows "+ Add view" alone,
+// no "Default view" tab. Saving the first view brings the whole bar.
+
+const NoNamedViewYetDemo = () => {
+    const tableRef = useRef<HTMLDivElement>(null);
+    const [data] = useState(() => generateData(20));
+    const [perspectives, setPerspectives] = useState<PerspectiveConfig[]>([]);
+    const [activePerspectiveId, setActivePerspectiveId] = useState<string | null>(null);
+
+    useEventHandlers({
+        [TableEvents.PERSPECTIVE_SAVE]: (payload) => {
+            const id = payload.perspective.id || `view-${Date.now()}`;
+            setPerspectives((prev) => [...prev.filter((p) => p.id !== id), { ...payload.perspective, id }]);
+            if (!payload.perspective.isBaseView) setActivePerspectiveId(id);
+        },
+        [TableEvents.PERSPECTIVE_SELECT]: (payload) => setActivePerspectiveId(payload.id),
+    }, tableRef);
+
+    return (
+        <DynamicTable
+            tableRef={tableRef}
+            data={data}
+            columns={getV2Columns()}
+            colHeaders
+            height={420}
+            tableName="Transports"
+            idColumnName="id"
+            savedPerspectives={perspectives}
+            activePerspectiveId={activePerspectiveId}
+        />
+    );
+};
+
+export const NoNamedViewYet: StoryObj = {
+    name: 'No named view yet (+ Add view only)',
+    parameters: { backgrounds: { default: 'figma-surface' } },
+    render: () => <NoNamedViewYetDemo />,
+};
+
+// ============================================================================
 // HEDGE-119 — failed load vs empty table
 // ============================================================================
 //
