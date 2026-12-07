@@ -457,9 +457,10 @@ describe('a table whose host keeps views', () => {
     expect(calls).toHaveLength(0)
   })
 
-  it('shows no views bar when the person has only their own default view, and the changed-view button instead', () => {
+  it('shows only "+ Add view" when the person has only their own default view, and the changed-view button too', () => {
     mount({ tableId: 'host.table', savedPerspectives: [base], activePerspectiveId: 'base-1' })
-    expect(viewsBar()).toBeNull()
+    expect(viewsBar()?.textContent).toContain('Add view')
+    expect(viewsBar()?.textContent).not.toContain('Default view')
     expect(changedButton()).not.toBeNull()
   })
 
@@ -527,6 +528,43 @@ describe('a table whose host keeps views', () => {
     })
     sortAsc(container, 'ETD')
     expect(saves).toHaveLength(0)
+  })
+})
+
+describe('0.14.51 — every list table offers "+ Add view" (owner 07.12)', () => {
+  const base: PerspectiveConfig = { id: 'base-1', name: BASE_VIEW_PERSPECTIVE_NAME, isBaseView: true, columns: { visible: ['leg', 'from', 'etd'], hidden: ['carrier'] }, filters: [], sorting: [] }
+  const named: PerspectiveConfig = { id: 'v-1', name: 'Moje', columns: { visible: ['leg'], hidden: ['from', 'carrier', 'etd'] }, filters: [], sorting: [] }
+
+  it('a table that keeps views but has no named view yet shows "+ Add view" alone, and it opens a new named view', () => {
+    mount({ tableId: 'host.table', savedPerspectives: [], activePerspectiveId: null })
+    const bar = viewsBar()
+    expect(bar).not.toBeNull()
+    expect(bar!.textContent).toContain('Add view')
+    expect(bar!.textContent).not.toContain('Default view')
+    const add = [...bar!.querySelectorAll<HTMLElement>('.hot-top-tab-add-v2')].find((el) => /Add view/.test(el.textContent ?? ''))
+    act(() => { add!.click() })
+    expect(document.querySelector('.hot-config-panel')).not.toBeNull()
+    expect(document.querySelector('[data-config-view-name]')).not.toBeNull()
+  })
+
+  it('a table told to hide the bar (a drawer, an editor) shows neither "+ Add view" nor "Default view"', () => {
+    mount({ tableId: 'host.table', savedPerspectives: [], activePerspectiveId: null, uiConfig: { hidePerspectiveTabs: true } })
+    expect(viewsBar()).toBeNull()
+    expect(document.body.textContent).not.toContain('Add view')
+    expect(document.body.textContent).not.toContain('Default view')
+  })
+
+  it('a table whose page keeps no views at all gets no bar (nothing could keep the view)', async () => {
+    mount({ tableId: 'own.table' })
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
+    expect(viewsBar()).toBeNull()
+  })
+
+  it('once a named view exists the whole bar is back, "Default view" included', () => {
+    mount({ tableId: 'host.table', savedPerspectives: [base, named], activePerspectiveId: 'base-1' })
+    expect(viewsBar()?.textContent).toContain('Default view')
+    expect(viewsBar()?.textContent).toContain('Moje')
+    expect(viewsBar()?.textContent).toContain('Add view')
   })
 })
 

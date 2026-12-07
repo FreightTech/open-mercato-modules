@@ -800,6 +800,14 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     || (presetViews?.items?.length ?? 0) > 0;
   const appTableDefaults = useContext(DynamicTableDefaultsContext);
   const hidePerspectiveTabs = hidePerspectiveTabsExplicit ?? appTableDefaults.hidePerspectiveTabs ?? !hasNamedViews;
+  // 0.14.51 — owner 07.12: a list page with no named view yet had no way at all to make one (no bar, and inside a
+  // split-view pane no menu either). A table that keeps views and was not told to hide the bar always shows the row
+  // with "+ Add view" alone; "Default view" and the other tabs still wait for a named view (15.11 above).
+  const addViewOnly =
+    hidePerspectiveTabs
+    && (hidePerspectiveTabsExplicit ?? appTableDefaults.hidePerspectiveTabs) === undefined
+    && hasPerspectives;
+  const showPerspectiveRow = !hidePerspectiveTabs || addViewOnly;
   // Where the page's chrome sits (the card, the lead row above the title) still follows what the page IS — a list page
   // whose host keeps views — not whether this person happens to have named views, or every list page would change
   // shape the day someone saves their first view.
@@ -4187,7 +4195,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   const tableDefaults = useContext(DynamicTableDefaultsContext)
   const tableMenuApart = (tableMenuPlacement ?? tableDefaults.tableMenuPlacement) === 'pagination'
     && !hideToolbar && !expandToolbarActions && !displayHost
-  const tableMenuInTabsRow = tableMenuApart && (!hidePerspectiveTabs || (!!pagination && !hidePagination))
+  const tableMenuInTabsRow = tableMenuApart && (showPerspectiveRow || (!!pagination && !hidePagination))
   // With no views bar, the table menu is where the views live: "Configure view…" for every table, "Add view…" where the
   // host keeps named views (a list page) — a person who wants a second view still has a way to make one.
   const viewMenuActions = hidePerspectiveTabs && !displayHost
@@ -4446,6 +4454,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       onBaseViewReset={handleBaseViewReset}
       onAddPerspective={() => { setEditingPerspectiveId(null); setConfigureBaseView(false); setConfigPanelInitialSection(null); setConfigPanelOpen(true); }}
       presetViews={presetViews}
+      addOnly={addViewOnly}
     />
   )
 
@@ -4520,7 +4529,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
             <h3 className="hot-toolbar-title">{displayTableName}</h3>
           )}
 
-          {tabsInToolbar && !hidePerspectiveTabs && <div className="hot-tabs-row hot-tabs-row--inline">{perspectiveTabsNode}</div>}
+          {tabsInToolbar && showPerspectiveRow && <div className="hot-tabs-row hot-tabs-row--inline">{perspectiveTabsNode}</div>}
 
           {!hideSearch && (
             <SearchBar
@@ -4638,9 +4647,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       {/* Toolbar row 2 (Figma 220:2935): [perspective tabs] … [pagination].
           Pagination is right-aligned on the tabs line (no bottom footer). A table without a search box (a pane, a
           widget) carries them on its title row instead — one row (FMS UX 03.11). */}
-      {!tabsInToolbar && (!hidePerspectiveTabs || (pagination && !hidePagination)) && (
+      {!tabsInToolbar && (showPerspectiveRow || (pagination && !hidePagination)) && (
         <div className="hot-tabs-row">
-          {!hidePerspectiveTabs && perspectiveTabsNode}
+          {showPerspectiveRow && perspectiveTabsNode}
           <div className="hot-tabs-row-spacer" />
           {pagination && !hidePagination && (
             <TablePagination pagination={pagination} />

@@ -52,6 +52,11 @@ interface PerspectiveTabsProps {
   /** Coded views drawn after "Default view" (see `DynamicTableUiConfig.presetViews`). */
   presetViews?: PresetViewsConfig;
   /**
+   * Draw "+ Add view" alone, without the "Default view" tab: a list table whose person has no named view yet still
+   * gets a way to make one (0.14.51), while the bar itself stays out of the way until there is something to switch to.
+   */
+  addOnly?: boolean;
+  /**
    * @deprecated No-op since the v2 redesign. Pagination renders as a sibling
    * (`TablePagination`) on the tabs row; this component renders only the
    * underlined top-tabs layout now. Retained for Tier-3 backward compatibility
@@ -101,6 +106,7 @@ const PerspectiveTabs: React.FC<PerspectiveTabsProps> = ({
   onBaseViewReset,
   onAddPerspective,
   presetViews,
+  addOnly = false,
 }) => {
   const t = useT();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -227,6 +233,7 @@ const PerspectiveTabs: React.FC<PerspectiveTabsProps> = ({
           Once the user has personalized it, this tab IS that saved row: its
           value becomes the row's id, so selecting it applies their own columns,
           sorting and filters instead of the coded defaults. */}
+      {!addOnly && (
       <Tab value={baseView?.id ?? ''}>
         {t('dynamicTable.perspectives.defaultView', 'Default view')}
         {defaultPerspectiveId && baseView && defaultPerspectiveId === baseView.id && (
@@ -261,6 +268,7 @@ const PerspectiveTabs: React.FC<PerspectiveTabsProps> = ({
           </span>
         )}
       </Tab>
+      )}
       {presetViews?.items
         .filter((preset) => preset.id !== presetViews.defaultValue)
         .map((preset) => (
