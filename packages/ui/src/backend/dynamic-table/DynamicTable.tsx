@@ -1016,13 +1016,47 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   // raw fields without `defaultHiddenColumns`. Both ran on the same commit, so
   // which one won was an effect-ordering accident. Do not add another.
   const appliedPerspectiveRef = useRef<string | null | undefined>(undefined);
+  // The config of the view applied (or last followed) under `appliedPerspectiveRef` — what the host's next config for
+  // the same view is compared with (#4999 below).
+  const appliedViewRef = useRef<PerspectiveConfig | null>(null);
   useEffect(() => {
     // 0.14.36 (GEPARD-283 sweep, pc2 w1:p1): a host that keeps views may leave the id null on its default tab
     // ("Widok domyślny" — split-view's useSavedViews does, by design). That tab IS the person's own base row when they
     // have one: a column hidden there was written to `__base__` and must come back hidden, not reset to the defaults.
     const baseRow = activePerspectiveId ? null : savedPerspectives.find(p => p.isBaseView) ?? null;
     const appliedKey = activePerspectiveId ?? (baseRow ? `base:${baseRow.id}` : null);
-    if (appliedPerspectiveRef.current === appliedKey) return;
+    if (appliedPerspectiveRef.current === appliedKey) {
+      /**
+       * 0.14.53 (#4999, GEPARD-492 check on build 32): THE HOST FITS THE VIEW AFTER IT WAS APPLIED.
+       *
+       * A host turns its stored rows into configs against the columns it has, and fits a column the view has never
+       * seen in after its nearest neighbour (split-view's `withDefinitionColumns`). That fitted config can arrive a
+       * render or two later than the view itself — the columns grow, the definitions load — for the SAME id, and this
+       * effect applies a view once per id. So a cold load kept the unfitted view: Płatności' "Rachunek z faktury" and
+       * RFS' new columns showed after a view switch and were gone again after a reload.
+       *
+       * The grid follows the host here, and only by adding: the columns the host's config for this view now shows that
+       * the config it applied did not, placed where the host puts them. Nothing is removed or re-hidden, the person's
+       * own order and hidden columns stay, nothing is saved. A config that did not change (a refetch) adds nothing, and
+       * the grid still adds no column to a named view on its own — that stays the host's call.
+       */
+      const current = activePerspectiveId
+        ? savedPerspectives.find(p => p.id === activePerspectiveId) ?? null
+        : baseRow;
+      const previous = appliedViewRef.current;
+      if (current && previous && current !== previous) {
+        appliedViewRef.current = current;
+        const known = new Set(baseColumns.map(c => c.data));
+        const before = previous.columns.visible;
+        const added = current.columns.visible.filter(k => known.has(k) && !before.includes(k));
+        if (added.length > 0) {
+          const order = current.columns.visible;
+          setVisibleColumns(shown => insertInDeclaredOrder(shown, added, order));
+          setHiddenColumns(hidden => (hidden.some(k => added.includes(k)) ? hidden.filter(k => !added.includes(k)) : hidden));
+        }
+      }
+      return;
+    }
     // Nothing to apply yet: an id is set but its config hasn't loaded. Stay put
     // rather than resetting to defaults, and retry once the fetch lands.
     const perspective = activePerspectiveId
@@ -1043,10 +1077,12 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       const sortKey = (rules: SortRule[]) => rules.map((r) => `${r.field}:${r.direction}`).join(',');
       if (same(next.visibleColumns, visibleColumns) && same(next.hiddenColumns, hiddenColumns) && sortKey(next.sortRules) === sortKey(sortRules)) {
         appliedPerspectiveRef.current = appliedKey;
+        appliedViewRef.current = perspective ?? null;
         return;
       }
     }
     appliedPerspectiveRef.current = appliedKey;
+    appliedViewRef.current = perspective ?? null;
     setVisibleColumns(next.visibleColumns);
     setHiddenColumns(next.hiddenColumns);
     setFilters(next.filters);
