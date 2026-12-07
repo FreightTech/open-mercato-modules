@@ -4,7 +4,7 @@ import { MscAdapter } from './msc'
 import { ZimAdapter } from './zim'
 import { HapagLloydAdapter } from './hapag-lloyd'
 import { CmaCgmAdapter } from './cma-cgm'
-import { CoscoAdapter } from './cosco'
+import { CoscoAdapter, OoclAdapter } from './cosco'
 import { EvergreenAdapter } from './evergreen'
 
 export function registerAllAdapters(registry: CarrierRegistryService): void {
@@ -14,5 +14,6 @@ export function registerAllAdapters(registry: CarrierRegistryService): void {
   registry.register(new HapagLloydAdapter())
   registry.register(new CmaCgmAdapter())
   registry.register(new CoscoAdapter())
+  registry.register(new OoclAdapter())
   registry.register(new EvergreenAdapter())
 }
