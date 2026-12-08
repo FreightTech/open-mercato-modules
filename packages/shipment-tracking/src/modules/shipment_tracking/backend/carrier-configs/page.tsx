@@ -106,6 +106,17 @@ const CARRIER_SPECS: CarrierSpec[] = [
     ],
   },
   {
+    // OOCL rides the same CargoSmart CTVC API as COSCO (SCAC OOLU); its own carrier so it tracks/configures independently.
+    value: 'oocl',
+    label: 'OOCL',
+    defaultEndpoint: 'https://apis.cargosmart.com/openapi/cs2/ctvc/OOLU',
+    credentials: [
+      { key: 'app_key', label: 'App key', secret: true },
+      { key: 'customer_id', label: 'Customer ID' },
+      { key: 'scac_code', label: 'SCAC code', optional: true, placeholder: 'OOLU' },
+    ],
+  },
+  {
     value: 'evergreen',
     label: 'Evergreen',
     defaultEndpoint: '',
