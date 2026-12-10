@@ -92,8 +92,8 @@ export class TrackingService {
     carrierCode: string
     referenceType: TrackingReferenceType
     referenceValue: string
-    // Provider defaults to 'carrier' (direct DCSA adapter). 'shipsgo' routes
-    // through the aggregator fallback and does not require a local adapter.
+    // Provider defaults to 'carrier' (direct DCSA adapter). 'shipsgo' and
+    // 'dockflow' route through an aggregator fallback for any carrier code.
     provider?: TrackingProvider
     // Transport mode; defaults to 'ocean'.
     mode?: TrackingMode
@@ -304,9 +304,10 @@ export class TrackingService {
     // Tenant scope — used for the fetch below and for BIC enrichment later.
     const scope = { tenantId: job.tenantId, organizationId: job.organizationId }
 
-    // Fetch events. Two provider paths converge on the same downstream pipeline:
-    //   'carrier' → direct DCSA adapter (rate-limited, config-driven auth)
-    //   'shipsgo' → aggregator, register-then-poll (no local adapter/config)
+    // Fetch events. All provider paths converge on the same downstream pipeline:
+    //   'carrier'  → direct DCSA adapter (rate-limited, config-driven auth)
+    //   'dockflow' → the same path, but always through the 'dockflow' adapter and its config
+    //   'shipsgo'  → aggregator, register-then-poll (no local adapter/config)
     let fetchedEvents: CarrierFetchedEvent[]
     let carrierResult: CarrierResultSummary
 
@@ -387,10 +388,10 @@ export class TrackingService {
         return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
       }
     } else {
-      // Resolve carrier adapter
-      const adapter = this.deps.carrierRegistry.get(job.carrierCode)
+      const adapterCode = job.provider === 'dockflow' ? 'dockflow' : job.carrierCode
+      const adapter = this.deps.carrierRegistry.get(adapterCode)
       if (!adapter) {
-        await this.recordJobError(em, job, `No adapter registered for carrier: ${job.carrierCode}`)
+        await this.recordJobError(em, job, `No adapter registered for carrier: ${adapterCode}`)
         return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
       }
 
@@ -399,7 +400,7 @@ export class TrackingService {
         em,
         CarrierConfig,
         {
-          carrierCode: job.carrierCode,
+          carrierCode: adapterCode,
           organizationId: job.organizationId,
           tenantId: job.tenantId,
           isActive: true,
@@ -413,7 +414,7 @@ export class TrackingService {
         const limitResult = await checkRateLimit(
           this.deps.cacheService,
           job.tenantId,
-          job.carrierCode,
+          adapterCode,
           carrierConfig.rateLimitRequests,
           carrierConfig.rateLimitWindowSeconds,
         )
@@ -421,7 +422,7 @@ export class TrackingService {
         if (!limitResult.allowed) {
           trackingLogger.debug('Rate limited, skipping poll', {
             trackingJobId: jobId,
-            carrierCode: job.carrierCode,
+            carrierCode: adapterCode,
             retryAfterSeconds: limitResult.retryAfterSeconds,
           })
           return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
