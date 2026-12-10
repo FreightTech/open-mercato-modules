@@ -37,7 +37,8 @@ export type TrackingReferenceType = 'container' | 'booking' | 'bol' | 'awb'
 // Which upstream source a tracking job is driven by:
 //   'carrier' → a direct DCSA carrier adapter (default, primary)
 //   'shipsgo' → the ShipsGo aggregator (fallback for unsupported ocean carriers + air)
-export type TrackingProvider = 'carrier' | 'shipsgo'
+//   'dockflow' → the Dockflow aggregator (ocean fallback, any carrier, via the 'dockflow' adapter and its CarrierConfig)
+export type TrackingProvider = 'carrier' | 'shipsgo' | 'dockflow'
 
 // Transport mode for a tracking job / shipment. Ocean is the historical default;
 // air arrives with the ShipsGo integration.
@@ -76,7 +77,7 @@ export class TrackingJob {
   @Property({ name: 'tenant_id', type: 'uuid' })
   tenantId!: string
 
-  // Tracking source. 'carrier' = direct DCSA adapter (default); 'shipsgo' = aggregator fallback.
+  // Tracking source. 'carrier' = direct DCSA adapter (default); 'shipsgo' / 'dockflow' = aggregator fallback.
   @Property({ type: 'text', default: 'carrier' })
   provider: TrackingProvider = 'carrier'
 

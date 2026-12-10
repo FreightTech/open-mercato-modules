@@ -1,9 +1,9 @@
 # @freighttech/shipment-tracking
 
 Carrier shipment tracking for the Open Mercato platform — DCSA carrier adapters
-(Maersk, MSC, CMA CGM, Hapag-Lloyd, ZIM, COSCO, Evergreen), a
-[Dockflow](#dockflow) adapter, a ShipsGo aggregator fallback, a Journey
-Timeline, and an optional live vessel/POI map.
+(Maersk, MSC, CMA CGM, Hapag-Lloyd, ZIM, COSCO, Evergreen), two aggregator
+fallbacks for carriers without a direct adapter (ShipsGo and
+[Dockflow](#dockflow)), a Journey Timeline, and an optional live vessel/POI map.
 
 Most integration credentials are configured **in the UI** (Backend → Śledzenie
 przesyłek → Autoryzacja śledzenia): per-carrier auth, the ShipsGo token, and the
@@ -50,10 +50,13 @@ is present.
 
 [Dockflow](https://dockflow.com) is a container visibility platform: it tracks
 ocean containers across carriers, terminals and inland legs and combines those
-sources into one timeline of milestones per shipment. The `dockflow` adapter
-pulls that timeline as DCSA Track & Trace 2.2 events from Dockflow's
-[Trident Upstream API](https://docs.dockflow.com/trident-api/upstream), so one
-Dockflow key covers every carrier Dockflow supports.
+sources into one timeline of milestones per shipment. It is an ocean
+aggregator fallback, an alternative to ShipsGo: a job with
+`provider: 'dockflow'` is tracked through Dockflow whatever its carrier code,
+so one Dockflow key covers every carrier Dockflow supports. Events arrive as
+DCSA Track & Trace 2.2 from Dockflow's
+[Trident Upstream API](https://docs.dockflow.com/trident-api/upstream) and go
+through the same pipeline as the direct carrier adapters.
 
 ### Getting an API key
 
@@ -75,8 +78,20 @@ Autoryzacja śledzenia), choosing **Dockflow** and entering the API key. The
 endpoint defaults to production, `https://api.dockflow.com/v3`. For Dockflow's
 sandbox use `https://uat.dockflow.com/v3` together with a UAT key.
 
-Then create tracking jobs with carrier code `dockflow` for `container`,
-`booking` or `bol` references. On its first poll the adapter registers the
+Then create tracking jobs with `provider: 'dockflow'` for `container`,
+`booking` or `bol` references, keeping the shipment's own carrier code:
+
+```ts
+await trackingService.createTrackingJob({
+  organizationId, tenantId,
+  provider: 'dockflow',
+  carrierCode: 'hmm',
+  referenceType: 'container',
+  referenceValue: 'HDMU1234567',
+})
+```
+
+On its first poll the adapter registers the
 reference with Dockflow as tradeflow `om-<type>-<reference>`, so it never
 changes tradeflows you manage in Dockflow yourself. Events appear once Dockflow
 has picked the reference up. Until then the job reports no events.
