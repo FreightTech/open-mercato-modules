@@ -100,3 +100,46 @@ describe('AisProvider.resolveVessel', () => {
     expect(getVessel).toHaveBeenCalledWith(9350044, CFG)
   })
 })
+
+describe('AisProvider.fetchVesselEvents', () => {
+  const job = (over: Record<string, unknown> = {}) =>
+    ({ vesselImo: '9952696', vesselMmsi: null, vesselName: 'ONE REASSURANCE', ...over }) as any
+
+  it('TC-TRACK-AIS-009: maps a fresh fix to one status-neutral VESSEL_POSITION event', async () => {
+    const getVessel = vi.fn(async () =>
+      vessel({ latitude: 1.24, longitude: 103.7, positionAt: '2026-12-11T09:00:00Z', heading: 225, destinationLocode: 'PTSIE' }),
+    )
+    const p = new AisProvider({ em: emThatThrows, getVessel })
+    const result = await p.fetchVesselEvents(job(), CFG)
+
+    expect(result.vesselImo).toBe('9952696')
+    expect(result.events).toHaveLength(1)
+    const ev = result.events[0]
+    expect(ev.source).toBe('ais')
+    expect(ev.eventCode).toBe('VESSEL_POSITION')
+    expect(ev.eventType).toBe('TRANSPORT')
+    expect(ev.eventClassifierCode).toBe('ACT')
+    expect(ev.latitude).toBeCloseTo(1.24)
+    expect(ev.vesselImo).toBe('9952696')
+    expect(ev.sourceEventId).toBe('ais:9952696:2026-12-11T09:00:00Z')
+    // AIS metadata (incl. ETA groundwork) rides on extra, not a timestamp (write-gate pending)
+    expect((result.extra as any).ais.destinationLocode).toBe('PTSIE')
+  })
+
+  it('emits no event when there is no fresh position (identity still returned)', async () => {
+    const getVessel = vi.fn(async () => vessel({ latitude: null, longitude: null, positionAt: null }))
+    const p = new AisProvider({ em: emThatThrows, getVessel })
+    const result = await p.fetchVesselEvents(job(), CFG)
+    expect(result.events).toHaveLength(0)
+    expect(result.vesselName).toBe('ONE REASSURANCE')
+  })
+
+  it('returns no events (not an error) when the vessel cannot be resolved', async () => {
+    const getVessel = vi.fn(async () => null)
+    const searchVesselByName = vi.fn(async () => [])
+    const p = new AisProvider({ em: emThatThrows, getVessel, searchVesselByName })
+    const result = await p.fetchVesselEvents(job({ vesselImo: null, vesselName: 'RONG YI 28' }), CFG)
+    expect(result.events).toHaveLength(0)
+    expect(result.vesselName).toBe('RONG YI 28')
+  })
+})

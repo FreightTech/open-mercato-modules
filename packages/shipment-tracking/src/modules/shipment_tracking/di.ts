@@ -55,6 +55,7 @@ export function register(container: AppContainer) {
           eventBus: container.resolve('eventBus'),
           carrierRegistry: container.resolve('shipmentTrackingCarrierRegistry'),
           shipsGoProvider: container.resolve('shipmentTrackingShipsGoProvider'),
+          aisProvider: container.resolve('shipmentTrackingAisProvider'),
           webhookService: container.resolve('shipmentTrackingWebhookService'),
           cacheService: {
             get: (key: string) => cache.get(key),

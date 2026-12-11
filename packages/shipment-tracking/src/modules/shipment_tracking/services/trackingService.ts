@@ -20,6 +20,8 @@ import { inferRouteFromEvents } from '../lib/route-inference'
 import { allContainersComplete, destinationArrivedBefore, staleArrivalCutoff } from '../lib/empty-return'
 import { mergeExtractedTimestamps, getPrimaryTimestampValue } from '../lib/timestamp-utils'
 import { resolveTrackingProvider, type TrackingFallbackProvider } from '../lib/provider-resolution'
+import { OctopusAuthError } from '../lib/octopus-client'
+import type { AisProvider } from './aisProvider'
 import { findLatestVesselInfo } from '../lib/vessel-extraction'
 import { extractRouteFromEvents, mapTrackingEventToEntry } from '../lib/route-extraction'
 import { buildLocationFromEvent, createBasicLocation, mergeLocationWithBicData, isLocationComplete } from '../lib/location-types'
@@ -65,6 +67,7 @@ type TrackingServiceDeps = {
   eventBus: EventBus
   carrierRegistry: CarrierRegistryService
   shipsGoProvider: ShipsGoProvider
+  aisProvider: AisProvider
   cacheService: CacheService
   webhookService: WebhookService
 }
@@ -103,6 +106,10 @@ export class TrackingService {
     originUnlocode?: string
     destinationUnlocode?: string
     schedule?: string[]
+    // Vessel hint for a provider='ais' leg (no carrier feed to discover it from).
+    vesselName?: string | null
+    vesselImo?: string | null
+    vesselMmsi?: string | null
   }): Promise<{
     trackingJobId: string
     shipmentsCreated: number
@@ -132,12 +139,6 @@ export class TrackingService {
       provider = resolved
     } else {
       provider = requestedProvider
-    }
-
-    // AIS polling lands in P3; until then an 'ais' job has no poll path, so
-    // refuse to mint one (the resolver does not return 'ais' yet either).
-    if (provider === 'ais') {
-      throw new Error('AIS fallback provider is not yet enabled')
     }
 
     // Direct-carrier jobs require a registered adapter; aggregator fallbacks do
@@ -186,6 +187,9 @@ export class TrackingService {
       carrierCode: carrierCodeLower,
       referenceType,
       referenceValue,
+      vesselName: input.vesselName ?? null,
+      vesselImo: input.vesselImo ?? null,
+      vesselMmsi: input.vesselMmsi ?? null,
       originUnlocode: originUnlocode ?? null,
       destinationUnlocode: destinationUnlocode ?? null,
       status: 'active',
@@ -249,8 +253,8 @@ export class TrackingService {
    *    or the shared env account when the tenant has no row).
    *  - dockflow: an active CarrierConfig row keyed 'dockflow' and the adapter
    *    registered.
-   * 'ais' is added here in P3 once the AIS poll path exists; until then it is
-   * never auto-selected (its enum value + config scaffold already exist).
+   *  - ais: an enabled AisConfig row (vessel position/ETA via Octopus). Last in
+   *    the default order, so it is chosen only when nothing richer is enabled.
    */
   private async getAvailableFallbacks(
     scope: { organizationId: string; tenantId: string },
@@ -275,6 +279,9 @@ export class TrackingService {
       })
       if (dockflowConfig) available.add('dockflow')
     }
+
+    const aisConfig = await this.deps.aisProvider.resolveConfig(scope)
+    if (aisConfig) available.add('ais')
 
     return available
   }
@@ -372,7 +379,35 @@ export class TrackingService {
     let fetchedEvents: CarrierFetchedEvent[]
     let carrierResult: CarrierResultSummary
 
-    if (job.provider === 'shipsgo') {
+    if (job.provider === 'ais') {
+      // AIS fallback: resolve the tenant's Octopus config, then the vessel, and
+      // map its position to events. No config = fallback turned off → record a
+      // job error (operator must configure or disable the leg).
+      const aisConfig = await this.deps.aisProvider.resolveConfig(scope)
+      if (!aisConfig) {
+        await this.recordJobError(em, job, 'AIS fallback is not configured')
+        return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
+      }
+      try {
+        const result = await this.deps.aisProvider.fetchVesselEvents(job, aisConfig)
+        fetchedEvents = result.events
+        carrierResult = {
+          vesselName: result.vesselName,
+          vesselImo: result.vesselImo,
+          extra: result.extra,
+        }
+      } catch (error) {
+        // 401 is account-level (key missing/expired) — back off without burning
+        // the retry budget, like ShipsGo's auth path.
+        if (error instanceof OctopusAuthError) {
+          await this.recordTransientBackoff(em, job, error.message, 30 * 60 * 1000)
+          return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
+        }
+        const message = error instanceof Error ? error.message : 'Unknown AIS fetch error'
+        await this.recordJobError(em, job, message)
+        return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
+      }
+    } else if (job.provider === 'shipsgo') {
       // Resolve config + rate limit in one config read.
       const pollContext = await this.deps.shipsGoProvider.resolvePollContext(scope, job.mode)
       // Per-tenant rate limit — ShipsGo caps at 100 req/min account-wide, so a

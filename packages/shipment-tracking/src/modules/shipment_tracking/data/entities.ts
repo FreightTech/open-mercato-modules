@@ -103,6 +103,19 @@ export class TrackingJob {
   @Property({ name: 'reference_value', type: 'text' })
   referenceValue!: string
 
+  // Vessel hint for provider='ais' legs. A no-feed leg has no carrier events to
+  // discover the vessel from, so the folder/B-L supplies it at creation; the AIS
+  // provider resolves it to an Octopus vessel (IMO → MMSI → name). Null and
+  // unused for carrier/aggregator providers.
+  @Property({ name: 'vessel_name', type: 'text', nullable: true })
+  vesselName?: string | null
+
+  @Property({ name: 'vessel_imo', type: 'text', nullable: true })
+  vesselImo?: string | null
+
+  @Property({ name: 'vessel_mmsi', type: 'text', nullable: true })
+  vesselMmsi?: string | null
+
   // Origin/destination are optional - will be auto-inferred from tracking events if not provided
   @Property({ name: 'origin_unlocode', type: 'text', length: 5, nullable: true })
   originUnlocode?: string | null

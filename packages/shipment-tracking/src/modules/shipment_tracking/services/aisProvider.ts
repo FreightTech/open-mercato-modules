@@ -1,6 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql'
 import { findOneWithDecryption } from '@open-mercato/shared/lib/encryption/find'
 import { AisConfig } from '../data/entities'
+import type { TrackingJob } from '../data/entities'
+import type { CarrierFetchResult, CarrierFetchedEvent } from '../lib/carrier-adapter'
 import {
   getVessel as defaultGetVessel,
   searchVesselByName as defaultSearchVesselByName,
@@ -133,5 +135,66 @@ export class AisProvider {
     }
 
     return null
+  }
+
+  /**
+   * Fetch the AIS state for a job's vessel and map it to the shared
+   * CarrierFetchResult the poll pipeline consumes.
+   *
+   * MVP is **position-only**: a single status-neutral `VESSEL_POSITION` TRANSPORT
+   * event (deriveStatusFromEvent ignores the code, so it never flips the derived
+   * status) carrying the last lat/lng + vessel identity. The event is emitted
+   * only when there is a fresh fix (a position + its timestamp); its
+   * sourceEventId is `ais:<id>:<positionAt>`, so re-polling the same fix dedups.
+   * The AIS ETA is intentionally held back until it can be written behind the
+   * write-gate (canWriteAisTimestamp). An unresolved vessel yields no events
+   * (a normal miss), never an error.
+   */
+  async fetchVesselEvents(job: TrackingJob, config: OctopusClientConfig): Promise<CarrierFetchResult> {
+    const vessel = await this.resolveVessel(
+      { imo: job.vesselImo, mmsi: job.vesselMmsi, name: job.vesselName },
+      config,
+    )
+
+    if (!vessel) {
+      return { events: [], vesselName: job.vesselName ?? null, vesselImo: job.vesselImo ?? null }
+    }
+
+    const vesselImo = vessel.imo != null ? String(vessel.imo) : null
+    const events: CarrierFetchedEvent[] = []
+
+    if (vessel.latitude != null && vessel.longitude != null && vessel.positionAt) {
+      const id = vessel.imo ?? vessel.mmsi ?? 'unknown'
+      events.push({
+        source: 'ais',
+        sourceEventId: `ais:${id}:${vessel.positionAt}`,
+        eventType: 'TRANSPORT',
+        eventCode: 'VESSEL_POSITION',
+        eventClassifierCode: 'ACT',
+        eventDateTime: new Date(vessel.positionAt),
+        description: null,
+        latitude: vessel.latitude,
+        longitude: vessel.longitude,
+        modeOfTransport: 'VESSEL',
+        vesselName: vessel.name,
+        vesselImo,
+      })
+    }
+
+    return {
+      events,
+      vesselName: vessel.name,
+      vesselImo,
+      extra: {
+        ais: {
+          mmsi: vessel.mmsi,
+          status: vessel.status,
+          heading: vessel.heading,
+          destination: vessel.destination,
+          destinationLocode: vessel.destinationLocode,
+          positionAt: vessel.positionAt,
+        },
+      },
+    }
   }
 }
