@@ -38,7 +38,8 @@ export type TrackingReferenceType = 'container' | 'booking' | 'bol' | 'awb'
 //   'carrier' → a direct DCSA carrier adapter (default, primary)
 //   'shipsgo' → the ShipsGo aggregator (fallback for unsupported ocean carriers + air)
 //   'dockflow' → the Dockflow aggregator (ocean fallback, any carrier, via the 'dockflow' adapter and its CarrierConfig)
-export type TrackingProvider = 'carrier' | 'shipsgo' | 'dockflow'
+//   'ais' → the AIS vessel fallback (position/ETA only, any carrier, via AisConfig — last resort)
+export type TrackingProvider = 'carrier' | 'shipsgo' | 'dockflow' | 'ais'
 
 // Transport mode for a tracking job / shipment. Ocean is the historical default;
 // air arrives with the ShipsGo integration.

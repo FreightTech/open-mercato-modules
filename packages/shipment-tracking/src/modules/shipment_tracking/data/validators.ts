@@ -51,7 +51,7 @@ export type TrackingEventSource = z.infer<typeof trackingEventSourceSchema>
 export const trackingReferenceTypeSchema = z.enum(['container', 'booking', 'bol', 'awb'])
 export type TrackingReferenceType = z.infer<typeof trackingReferenceTypeSchema>
 
-export const trackingProviderSchema = z.enum(['carrier', 'shipsgo', 'dockflow'])
+export const trackingProviderSchema = z.enum(['carrier', 'shipsgo', 'dockflow', 'ais'])
 export type TrackingProvider = z.infer<typeof trackingProviderSchema>
 
 export const trackingModeSchema = z.enum(['ocean', 'air'])
