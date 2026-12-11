@@ -168,6 +168,7 @@ function makeService(
       on: vi.fn(),
     } as any,
     carrierRegistry: { get: () => undefined, has: () => false } as any,
+    aisProvider: { resolveConfig: async () => null, fetchVesselEvents: vi.fn() } as any,
     cacheService: { get: vi.fn().mockResolvedValue(null), set: vi.fn(), del: vi.fn(), incr: vi.fn() } as any,
     webhookService: { dispatchEvent: vi.fn(), dispatchWithRetry: vi.fn(), buildFullShipmentPayload: vi.fn() } as any,
     shipsGoProvider: shipsGoProvider as any,

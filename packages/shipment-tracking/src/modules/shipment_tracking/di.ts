@@ -3,6 +3,7 @@ import type { AppContainer } from '@open-mercato/shared/lib/di/container'
 import { CarrierRegistryService } from './services/carrierRegistry'
 import { TrackingService } from './services/trackingService'
 import { ShipsGoProvider } from './services/shipsGoProvider'
+import { AisProvider } from './services/aisProvider'
 import { WebhookService } from './services/webhookService'
 import { PoiNatsService } from './services/poiNatsService'
 import { registerAllAdapters } from './lib/adapters'
@@ -34,6 +35,16 @@ export function register(container: AppContainer) {
     },
   })
 
+  // Register AIS fallback provider (vessel position/ETA via Octopus; no external deps)
+  container.register({
+    shipmentTrackingAisProvider: {
+      resolve: () =>
+        new AisProvider({
+          em: () => container.resolve('em'),
+        }),
+    },
+  })
+
   // Register tracking service (depends on webhook service)
   container.register({
     shipmentTrackingService: {
@@ -44,6 +55,7 @@ export function register(container: AppContainer) {
           eventBus: container.resolve('eventBus'),
           carrierRegistry: container.resolve('shipmentTrackingCarrierRegistry'),
           shipsGoProvider: container.resolve('shipmentTrackingShipsGoProvider'),
+          aisProvider: container.resolve('shipmentTrackingAisProvider'),
           webhookService: container.resolve('shipmentTrackingWebhookService'),
           cacheService: {
             get: (key: string) => cache.get(key),

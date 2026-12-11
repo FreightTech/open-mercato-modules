@@ -55,6 +55,7 @@ function makeService() {
     em: () => em,
     eventBus: { emit: vi.fn((event: string, payload: any) => { emitted.push({ event, payload }); return Promise.resolve() }), on: vi.fn() } as any,
     carrierRegistry: { get: (code: string) => (code === 'cosco' ? adapter : undefined) } as any,
+    aisProvider: { resolveConfig: async () => null, fetchVesselEvents: vi.fn() } as any,
     cacheService: { get: vi.fn().mockResolvedValue(null), set: vi.fn(), del: vi.fn(), incr: vi.fn() } as any,
     webhookService: { dispatchEvent: vi.fn(), dispatchWithRetry: vi.fn(), buildFullShipmentPayload: vi.fn() } as any,
   })
