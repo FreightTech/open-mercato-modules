@@ -38,6 +38,26 @@ export type ComputedTimestamp = {
 }
 
 /**
+ * AIS write-gate (for the `ais` fallback provider).
+ *
+ * The primary value uses "latest update wins" (see {@link getLatestTimestamp}),
+ * which ignores source. So a naive AIS write landing after a carrier update
+ * would wrongly become primary. Instead, an `ais` timestamp may be written for a
+ * field ONLY when no authoritative entry (any source other than `ais`) exists
+ * for that field. AIS then fills the void on no-feed legs; the instant a
+ * carrier/terminal/edi/manual value arrives it is newer and wins under latest-
+ * wins, and AIS stops competing — all without changing the shared resolver.
+ *
+ * @returns true when it is safe to add an `ais` entry (no authoritative source yet)
+ */
+export function canWriteAisTimestamp(
+  entries: ShipmentTimestampEntry[] | null | undefined,
+): boolean {
+  if (!entries?.length) return true
+  return !entries.some((entry) => entry.source !== 'ais')
+}
+
+/**
  * Gets the latest (primary) timestamp from an array of entries.
  * Uses "latest update wins" strategy - the entry with most recent updatedAt is primary.
  *
