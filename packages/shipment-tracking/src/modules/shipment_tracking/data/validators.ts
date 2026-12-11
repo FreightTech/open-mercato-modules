@@ -374,6 +374,33 @@ export const shipsGoConfigResponseSchema = z.object({
 export type ShipsGoConfigUpsertInput = z.infer<typeof shipsGoConfigUpsertSchema>
 export type ShipsGoConfigResponse = z.infer<typeof shipsGoConfigResponseSchema>
 
+// ─── AisConfig ───────────────────────────────────────────────
+// One row per organization/tenant for the `ais` fallback (Octopus backend).
+// Upsert semantics (like ShipsGo). The API key is write-only in responses; on
+// update the sentinel '__UNCHANGED__' leaves the stored key intact.
+
+export const aisConfigUpsertSchema = scopedSchema.extend({
+  isEnabled: z.boolean().default(false),
+  apiKey: z.string().trim().min(1, 'API key is required').max(500),
+  baseUrl: z.string().trim().url().max(500),
+  backend: z.enum(['octopus']).default('octopus'),
+})
+
+export const aisConfigResponseSchema = z.object({
+  id: uuid(),
+  organizationId: uuid(),
+  tenantId: uuid(),
+  isEnabled: z.boolean(),
+  // apiKey is NOT included in responses for security
+  baseUrl: z.string(),
+  backend: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+
+export type AisConfigUpsertInput = z.infer<typeof aisConfigUpsertSchema>
+export type AisConfigResponse = z.infer<typeof aisConfigResponseSchema>
+
 // ─── Webhook ─────────────────────────────────────────────────
 
 export const webhookCreateSchema = scopedSchema.extend({

@@ -630,6 +630,52 @@ export class ShipsGoConfig {
   deletedAt?: Date | null
 }
 
+// ─── AisConfig ───────────────────────────────────────────────
+// Per-tenant config for the `ais` fallback provider — vessel position/ETA via an
+// AIS aggregator. One row per organization/tenant. The API key is encrypted at
+// rest (see encryption.ts). `backend` names the AIS backend `base_url` points at
+// ('octopus' today) so another backend can be added without a new provider.
+
+@Entity({ tableName: 'shipment_tracking_ais_configs' })
+@Index({ name: 'st_ais_configs_org_tenant_idx', properties: ['organizationId', 'tenantId'] })
+@Unique({ name: 'st_ais_configs_scope_unique', properties: ['organizationId', 'tenantId'] })
+export class AisConfig {
+  [OptionalProps]?: 'isEnabled' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'backend' | 'isActive'
+
+  @PrimaryKey({ type: 'uuid', defaultRaw: 'gen_random_uuid()' })
+  id!: string
+
+  @Property({ name: 'organization_id', type: 'uuid' })
+  organizationId!: string
+
+  @Property({ name: 'tenant_id', type: 'uuid' })
+  tenantId!: string
+
+  @Property({ name: 'is_enabled', type: 'boolean', default: false })
+  isEnabled: boolean = false
+
+  @Property({ name: 'api_key', type: 'text' })
+  apiKey!: string // Encrypted via tenant data encryption (see encryption.ts)
+
+  @Property({ name: 'base_url', type: 'text' })
+  baseUrl!: string
+
+  @Property({ name: 'backend', type: 'text', default: 'octopus' })
+  backend: string = 'octopus'
+
+  @Property({ name: 'is_active', type: 'boolean', default: true })
+  isActive: boolean = true
+
+  @Property({ name: 'created_at', type: Date, defaultRaw: 'now()' })
+  createdAt!: Date
+
+  @Property({ name: 'updated_at', type: Date, defaultRaw: 'now()', onUpdate: () => new Date() })
+  updatedAt!: Date
+
+  @Property({ name: 'deleted_at', type: Date, nullable: true })
+  deletedAt?: Date | null
+}
+
 // ─── Webhook ─────────────────────────────────────────────────
 
 @Entity({ tableName: 'shipment_tracking_webhooks' })
