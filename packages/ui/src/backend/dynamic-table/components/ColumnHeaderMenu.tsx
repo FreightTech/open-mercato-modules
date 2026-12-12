@@ -107,7 +107,7 @@ const ColumnHeaderMenu: React.FC<ColumnHeaderMenuProps> = ({
     zIndex: 9999,
   };
 
-  const labels = getSortDirectionLabels(column.type);
+  const labels = getSortDirectionLabels(column.type, t);
   // Match the icon to the column type so the menu reads at a glance
   // (calendar/number/text orderings all look distinct).
   const AscIcon = column.type === 'numeric' || column.type === 'date'

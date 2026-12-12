@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiCall } from '../../utils/apiCall'
 import { useOrganizationScopeVersion } from '@open-mercato/shared/lib/frontend/useOrganizationScope'
 import { flash } from '../../FlashMessages'
+import { useOptionalT } from '@open-mercato/shared/lib/i18n/context'
 import { dispatch, useEventHandlers } from '../events/events'
 import {
   apiToDynamicTable,
@@ -72,6 +73,9 @@ const EMPTY_COLUMNS: string[] = []
  * "Failed to …" message sent the user round the same loop; naming the cause
  * tells them the one thing that will work.
  */
+/** No translator in scope: the English fallback (a stable function, so the callbacks below keep their identity). */
+const englishText = (key: string, fallback?: string): string => fallback ?? key
+
 function perspectiveWriteError(response: { result?: unknown }, fallback: string): string {
   const message = (response.result as { message?: string } | undefined)?.message ?? ''
   return message.includes('duplicate key')
@@ -339,6 +343,9 @@ export function useDynamicTablePage<TRow = any>(
 
   const tableRef = useRef<HTMLDivElement>(null)
   const queryClient = useQueryClient()
+  // GEPARD-806: the views' confirmations in the screen language ("Perspective saved" on GT's Polish screens). Optional:
+  // a host that renders the table outside an I18nProvider keeps the English texts instead of failing.
+  const t = useOptionalT() ?? englishText
 
   // Identity for this INSTANCE's client-side storage (last-used perspective,
   // column widths) — as opposed to `perspectivesTableId`, which identifies the
@@ -1154,7 +1161,9 @@ export function useDynamicTablePage<TRow = any>(
         // refetch still happen; only the confirmation toast is dropped.
         if (!payload.silent) {
           flash(
-            payload.perspective.isBaseView ? 'Default view saved' : 'Perspective saved',
+            payload.perspective.isBaseView
+              ? t('dynamicTable.perspectives.flash.defaultSaved', 'Default view saved')
+              : t('dynamicTable.perspectives.flash.saved', 'Perspective saved'),
             'success',
           )
         }
@@ -1164,10 +1173,10 @@ export function useDynamicTablePage<TRow = any>(
       } else {
         // See `perspectiveWriteError` — the deleted-name collision is the one
         // failure here a user can act on, and every perspective write can hit it.
-        flash(perspectiveWriteError(response, 'Failed to save perspective'), 'error')
+        flash(perspectiveWriteError(response, t('dynamicTable.perspectives.flash.saveFailed', 'Failed to save perspective')), 'error')
       }
     },
-    [perspectivesTableId, savedPerspectives, queryClient]
+    [perspectivesTableId, savedPerspectives, queryClient, t]
   )
 
   const handlePerspectiveSelect = useCallback(
@@ -1222,14 +1231,14 @@ export function useDynamicTablePage<TRow = any>(
           body: JSON.stringify({ perspectiveId: payload.id, name: payload.newName, settings }),
         })
         if (response.ok) {
-          flash('Perspective renamed', 'success')
+          flash(t('dynamicTable.perspectives.flash.renamed', 'Perspective renamed'), 'success')
           queryClient.invalidateQueries({ queryKey: ['perspectives', perspectivesTableId] })
         } else {
-          flash(perspectiveWriteError(response, 'Failed to rename perspective'), 'error')
+          flash(perspectiveWriteError(response, t('dynamicTable.perspectives.flash.renameFailed', 'Failed to rename perspective')), 'error')
         }
       }
     },
-    [perspectivesTableId, savedPerspectives, queryClient]
+    [perspectivesTableId, savedPerspectives, queryClient, t]
   )
 
   /**
@@ -1266,15 +1275,15 @@ export function useDynamicTablePage<TRow = any>(
         body: JSON.stringify({ name: payload.newName, settings, isDefault: false }),
       })
       if (response.ok) {
-        flash('View duplicated', 'success')
+        flash(t('dynamicTable.perspectives.flash.duplicated', 'View duplicated'), 'success')
         queryClient.invalidateQueries({ queryKey: ['perspectives', perspectivesTableId] })
         const savedId = response.result?.perspective?.id
         if (savedId) setActivePerspectiveId(savedId)
       } else {
-        flash(perspectiveWriteError(response, 'Failed to duplicate view'), 'error')
+        flash(perspectiveWriteError(response, t('dynamicTable.perspectives.flash.duplicateFailed', 'Failed to duplicate view')), 'error')
       }
     },
-    [perspectivesTableId, queryClient]
+    [perspectivesTableId, queryClient, t]
   )
 
   /**
@@ -1299,13 +1308,13 @@ export function useDynamicTablePage<TRow = any>(
         }),
       })
       if (response.ok) {
-        flash('Default view updated', 'success')
+        flash(t('dynamicTable.perspectives.flash.defaultUpdated', 'Default view updated'), 'success')
         queryClient.invalidateQueries({ queryKey: ['perspectives', perspectivesTableId] })
       } else {
-        flash('Failed to set the default view', 'error')
+        flash(t('dynamicTable.perspectives.flash.defaultFailed', 'Failed to set the default view'), 'error')
       }
     },
-    [perspectivesTableId, savedPerspectives, queryClient]
+    [perspectivesTableId, savedPerspectives, queryClient, t]
   )
 
   /**
@@ -1343,13 +1352,13 @@ export function useDynamicTablePage<TRow = any>(
         }),
       })
       if (response.ok) {
-        flash('View shared as a template', 'success')
+        flash(t('dynamicTable.perspectives.flash.shared', 'View shared as a template'), 'success')
         queryClient.invalidateQueries({ queryKey: ['perspectives', perspectivesTableId] })
       } else {
-        flash('Failed to share the view', 'error')
+        flash(t('dynamicTable.perspectives.flash.shareFailed', 'Failed to share the view'), 'error')
       }
     },
-    [perspectivesTableId, savedPerspectives, queryClient],
+    [perspectivesTableId, savedPerspectives, queryClient, t],
   )
 
   /**
@@ -1383,15 +1392,15 @@ export function useDynamicTablePage<TRow = any>(
         body: JSON.stringify({ name: payload.newName, settings, isDefault: false }),
       })
       if (response.ok) {
-        flash('Template copied to your views', 'success')
+        flash(t('dynamicTable.perspectives.flash.templateCopied', 'Template copied to your views'), 'success')
         queryClient.invalidateQueries({ queryKey: ['perspectives', perspectivesTableId] })
         const savedId = response.result?.perspective?.id
         if (savedId) setActivePerspectiveId(savedId)
       } else {
-        flash(perspectiveWriteError(response, 'Failed to copy the template'), 'error')
+        flash(perspectiveWriteError(response, t('dynamicTable.perspectives.flash.templateCopyFailed', 'Failed to copy the template')), 'error')
       }
     },
-    [perspectivesTableId, queryClient],
+    [perspectivesTableId, queryClient, t],
   )
 
   const handlePerspectiveDelete = useCallback(
@@ -1402,7 +1411,7 @@ export function useDynamicTablePage<TRow = any>(
         : `/api/perspectives/${perspectivesTableId}/${payload.id}`
       const response = await apiCall(url, { method: 'DELETE' })
       if (response.ok) {
-        flash('Perspective deleted', 'success')
+        flash(t('dynamicTable.perspectives.flash.deleted', 'Perspective deleted'), 'success')
         queryClient.invalidateQueries({ queryKey: ['perspectives', perspectivesTableId] })
         if (activePerspectiveId === payload.id) {
           setActivePerspectiveId(null)
@@ -1411,10 +1420,10 @@ export function useDynamicTablePage<TRow = any>(
           setSortDir(defaultSort?.direction ?? 'asc')
         }
       } else {
-        flash('Failed to delete perspective', 'error')
+        flash(t('dynamicTable.perspectives.flash.deleteFailed', 'Failed to delete perspective'), 'error')
       }
     },
-    [perspectivesTableId, activePerspectiveId, queryClient, defaultSort]
+    [perspectivesTableId, activePerspectiveId, queryClient, defaultSort, t]
   )
 
   const handlePerspectiveChange = useCallback(

@@ -159,7 +159,7 @@ const ConfigureViewGrouping: React.FC<ConfigureViewGroupingProps> = ({
                   ariaLabel={t('dynamicTable.filter.field', 'Field')}
                 />
                 {(() => {
-                  const labels = getSortDirectionLabels(currentColumn?.type);
+                  const labels = getSortDirectionLabels(currentColumn?.type, t);
                   return (
                     <SelectMenu
                       value={rule.direction}

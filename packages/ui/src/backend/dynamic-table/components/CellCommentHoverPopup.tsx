@@ -4,18 +4,25 @@ import { useT } from '@open-mercato/shared/lib/i18n/context';
 import type { AnnotationComment } from '../hooks/useAnnotations';
 import { CommentMarkdown } from './commentMarkdown';
 
-function formatTimeAgo(iso?: string): string {
+type Translate = (key: string, fallback: string, params?: Record<string, string | number>) => string;
+
+/**
+ * GEPARD-806 (a Polish screen read "just now" over a comment): the hover preview says the time in the screen language,
+ * with the same words as the comment dialog's thread (`annotations.dialog.justNow` / `minutesAgo` / `hoursAgo` /
+ * `daysAgo`); a week or more is the date.
+ */
+export function formatTimeAgo(iso: string | undefined, t: Translate): string {
   if (!iso) return '';
   const then = new Date(iso).getTime();
   if (!Number.isFinite(then)) return '';
   const diff = Date.now() - then;
   const min = Math.floor(diff / 60000);
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min}m ago`;
+  if (min < 1) return t('annotations.dialog.justNow', 'just now');
+  if (min < 60) return t('annotations.dialog.minutesAgo', '{count} min', { count: min });
   const h = Math.floor(min / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return t('annotations.dialog.hoursAgo', '{count} h', { count: h });
   const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d ago`;
+  if (d < 7) return t('annotations.dialog.daysAgo', '{count} d', { count: d });
   return new Date(iso).toLocaleDateString();
 }
 
@@ -62,7 +69,7 @@ const CellCommentHoverPopup: React.FC<CellCommentHoverPopupProps> = ({ comments,
           <div key={c.id} className="hot-comment-hover-item">
             <div className="hot-comment-hover-meta">
               <span className="hot-comment-hover-author">{c.userName || t('dynamicTable.comments.someone', 'Someone')}</span>
-              {c.createdAt && <span className="hot-comment-hover-time">{formatTimeAgo(c.createdAt)}</span>}
+              {c.createdAt && <span className="hot-comment-hover-time">{formatTimeAgo(c.createdAt, t)}</span>}
             </div>
             <div className="hot-comment-hover-body"><CommentMarkdown content={c.content} /></div>
           </div>

@@ -422,14 +422,23 @@ export function generateSortRuleId(): string {
  */
 export type ColumnDataType = 'text' | 'numeric' | 'date' | 'dropdown' | 'boolean' | 'multiselect';
 
-export function getSortDirectionLabels(type?: ColumnDataType): { asc: string; desc: string } {
+/** The app's translator (`useT()`); without one the labels stay English. */
+export type SortLabelTranslate = (key: string, fallback: string) => string;
+
+/**
+ * GEPARD-806 (GT's Polish screens read "Sortuj Old → New", "False → True"): the date and yes/no labels go through `t`
+ * (`dynamicTable.sort.oldToNew` / `newToOld` / `falseToTrue` / `trueToFalse`); A → Z and 1 → 9 read the same in any
+ * language. `t` is optional, so a caller that passes none keeps the English labels.
+ */
+export function getSortDirectionLabels(type?: ColumnDataType, t?: SortLabelTranslate): { asc: string; desc: string } {
+  const say = t ?? ((_key: string, fallback: string) => fallback);
   switch (type) {
     case 'date':
-      return { asc: 'Old → New', desc: 'New → Old' };
+      return { asc: say('dynamicTable.sort.oldToNew', 'Old → New'), desc: say('dynamicTable.sort.newToOld', 'New → Old') };
     case 'numeric':
       return { asc: '1 → 9', desc: '9 → 1' };
     case 'boolean':
-      return { asc: 'False → True', desc: 'True → False' };
+      return { asc: say('dynamicTable.sort.falseToTrue', 'False → True'), desc: say('dynamicTable.sort.trueToFalse', 'True → False') };
     default:
       return { asc: 'A → Z', desc: 'Z → A' };
   }
