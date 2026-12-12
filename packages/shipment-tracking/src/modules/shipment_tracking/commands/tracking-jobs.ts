@@ -152,17 +152,56 @@ const deactivateTrackingJob: CommandHandler<{ id: string; tenantId: string; orga
   },
 }
 
+type TrackingJobUpdate = {
+  id: string
+  tenantId: string
+  organizationId: string
+  status?: string | null
+  carrierCode?: string
+  referenceType?: string
+  referenceValue?: string
+  originUnlocode?: string | null
+  destinationUnlocode?: string | null
+  schedule?: string[] | null
+  nextPollAt?: Date | null
+}
+
+/** The job's fields a PUT may change without touching its status (the drawer's edit). */
+const EDITABLE_FIELDS = ['carrierCode', 'referenceType', 'referenceValue', 'originUnlocode', 'destinationUnlocode', 'schedule', 'nextPollAt'] as const
+
 /**
- * GEPARD-801 (GT 12.12: 260 paused jobs, "Wznów" left every one paused): PUT /api/shipment_tracking/tracking-jobs was
- * pinned to the pause command, whatever status the screen sent. The status sent now picks the command: `active` →
- * resume (the next poll from the schedule), `deactivated` → deactivate, anything else → pause, as before.
+ * PUT /api/shipment_tracking/tracking-jobs — it was pinned to the pause command, whatever the body said:
+ * - GEPARD-801 (GT 12.12: 260 paused jobs, "Wznów" left every one paused): a status picks its command — `active` →
+ *   resume (the next poll from the schedule), `deactivated` → deactivate, any other status → pause;
+ * - GEPARD-813: no status — the job drawer's edit — saves the fields sent and leaves the status as it is (it paused the
+ *   job and saved nothing: tracking switched itself off).
  */
-const setTrackingJobStatus: CommandHandler<{ id: string; tenantId: string; organizationId: string; status?: string | null }, { id: string }> = {
-  id: 'shipment_tracking.tracking_job.set_status',
+const updateTrackingJob: CommandHandler<TrackingJobUpdate, { id: string }> = {
+  id: 'shipment_tracking.tracking_job.update',
 
   async execute(input, ctx) {
-    const target = input.status === 'active' ? resumeTrackingJob : input.status === 'deactivated' ? deactivateTrackingJob : pauseTrackingJob
-    return target.execute({ id: input.id, tenantId: input.tenantId, organizationId: input.organizationId }, ctx)
+    const scope = { id: input.id, tenantId: input.tenantId, organizationId: input.organizationId }
+    if (input.status) {
+      const target = input.status === 'active' ? resumeTrackingJob : input.status === 'deactivated' ? deactivateTrackingJob : pauseTrackingJob
+      return target.execute(scope, ctx)
+    }
+    ensureScope(ctx, input.tenantId, input.organizationId)
+    const em = ctx.container.resolve<EntityManager>('em').fork()
+    const eventBus = ctx.container.resolve<EventBus>('eventBus')
+    const job = await em.findOne(TrackingJob, scope)
+    if (!job) throw new Error('Tracking job not found')
+    const target = job as unknown as Record<string, unknown>
+    for (const field of EDITABLE_FIELDS) {
+      if (input[field] !== undefined) target[field] = input[field]
+    }
+    await em.flush()
+    await eventBus.emit('shipment_tracking.tracking_job.updated', {
+      id: job.id,
+      status: job.status,
+      tenantId: input.tenantId,
+      organizationId: input.organizationId,
+    })
+    return { id: job.id }
   },
 }
 
@@ -170,7 +209,7 @@ registerCommand(createTrackingJob)
 registerCommand(pauseTrackingJob)
 registerCommand(resumeTrackingJob)
 registerCommand(deactivateTrackingJob)
-registerCommand(setTrackingJobStatus)
+registerCommand(updateTrackingJob)
 
 /** Test-only: the handlers, to run them with a stub database. */
-export const __trackingJobCommandsTestOnly = { pauseTrackingJob, resumeTrackingJob, deactivateTrackingJob, setTrackingJobStatus }
+export const __trackingJobCommandsTestOnly = { pauseTrackingJob, resumeTrackingJob, deactivateTrackingJob, updateTrackingJob }
