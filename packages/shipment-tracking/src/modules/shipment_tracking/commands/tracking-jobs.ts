@@ -152,7 +152,25 @@ const deactivateTrackingJob: CommandHandler<{ id: string; tenantId: string; orga
   },
 }
 
+/**
+ * GEPARD-801 (GT 12.12: 260 paused jobs, "Wznów" left every one paused): PUT /api/shipment_tracking/tracking-jobs was
+ * pinned to the pause command, whatever status the screen sent. The status sent now picks the command: `active` →
+ * resume (the next poll from the schedule), `deactivated` → deactivate, anything else → pause, as before.
+ */
+const setTrackingJobStatus: CommandHandler<{ id: string; tenantId: string; organizationId: string; status?: string | null }, { id: string }> = {
+  id: 'shipment_tracking.tracking_job.set_status',
+
+  async execute(input, ctx) {
+    const target = input.status === 'active' ? resumeTrackingJob : input.status === 'deactivated' ? deactivateTrackingJob : pauseTrackingJob
+    return target.execute({ id: input.id, tenantId: input.tenantId, organizationId: input.organizationId }, ctx)
+  },
+}
+
 registerCommand(createTrackingJob)
 registerCommand(pauseTrackingJob)
 registerCommand(resumeTrackingJob)
 registerCommand(deactivateTrackingJob)
+registerCommand(setTrackingJobStatus)
+
+/** Test-only: the handlers, to run them with a stub database. */
+export const __trackingJobCommandsTestOnly = { pauseTrackingJob, resumeTrackingJob, deactivateTrackingJob, setTrackingJobStatus }

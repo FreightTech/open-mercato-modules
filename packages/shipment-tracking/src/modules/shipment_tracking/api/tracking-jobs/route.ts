@@ -123,7 +123,8 @@ const crud = makeCrudRoute({
       status: 201,
     },
     update: {
-      commandId: 'shipment_tracking.tracking_job.pause',
+      // GEPARD-801: the status sent picks the command (active → resume, deactivated → deactivate, else pause).
+      commandId: 'shipment_tracking.tracking_job.set_status',
       schema: rawBodySchema,
       mapInput: async ({ raw, ctx }) => {
         const { translate } = await resolveTranslations()
@@ -166,7 +167,7 @@ export const openApi = createShipmentTrackingCrudOpenApi({
   update: {
     schema: rawBodySchema,
     responseSchema: defaultOkResponseSchema,
-    description: 'Pauses a tracking job.',
+    description: 'Sets a tracking job\'s status: `active` resumes it (next poll from its schedule), `deactivated` deactivates it, otherwise it is paused.',
   },
   del: {
     schema: z.object({ id: z.string().uuid() }),
