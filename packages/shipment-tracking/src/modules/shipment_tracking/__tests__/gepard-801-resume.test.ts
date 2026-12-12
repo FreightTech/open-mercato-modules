@@ -68,6 +68,28 @@ describe('GEPARD-801: the status sent picks the tracking job\'s command', () => 
     expect([job.status, job.originUnlocode]).toEqual(['paused', 'NLRTM'])
   })
 
+  it('p36\'s check: a new carrier / reference drops the provider\'s old shipment (registered anew) and resets the not-found count; an active job is polled now', async () => {
+    Object.assign(job, { status: 'active', provider: 'shipsgo', providerShipmentId: 'sg-old-777', carrierCode: 'MSCU', referenceType: 'container', referenceValue: 'MSCU1234565', notFoundCount: 3, notFoundSince: new Date('2026-12-01'), retryCount: 2, nextPollAt: new Date(Date.now() + 86_400_000) })
+    const before = Date.now()
+    await run(undefined, { carrierCode: 'MSCU', referenceType: 'container', referenceValue: 'TLLU5982611' })
+    expect(job).toMatchObject({ providerShipmentId: null, notFoundCount: 0, notFoundSince: null, retryCount: 0, status: 'active' })
+    expect((job.nextPollAt as Date).getTime()).toBeLessThanOrEqual(Date.now())
+    expect((job.nextPollAt as Date).getTime()).toBeGreaterThanOrEqual(before - 1000)
+  })
+
+  it('the drawer\'s save of a port, with the same carrier and reference (sent every time, in any case): the provider\'s shipment stays', async () => {
+    const next = new Date(Date.now() + 86_400_000)
+    Object.assign(job, { status: 'active', provider: 'shipsgo', providerShipmentId: 'sg-keep-1', carrierCode: 'MSCU', referenceType: 'container', referenceValue: 'MSCU1234565', notFoundCount: 1, nextPollAt: next })
+    await run(undefined, { carrierCode: 'mscu', referenceType: 'container', referenceValue: ' mscu1234565 ', originUnlocode: 'CNSHA' })
+    expect(job).toMatchObject({ providerShipmentId: 'sg-keep-1', notFoundCount: 1, originUnlocode: 'CNSHA', nextPollAt: next })
+  })
+
+  it('a paused job given a new reference: re-registered later, not polled now (it stays paused)', async () => {
+    Object.assign(job, { status: 'paused', providerShipmentId: 'sg-old-778', carrierCode: 'MSCU', referenceType: 'container', referenceValue: 'MSCU1234565', nextPollAt: null })
+    await run(undefined, { referenceValue: 'TLLU5982611' })
+    expect(job).toMatchObject({ status: 'paused', providerShipmentId: null, nextPollAt: null })
+  })
+
   it('another tenant\'s job: not found, nothing changed', async () => {
     await expect(updateTrackingJob.execute({ id: JOB, tenantId: TENANT, organizationId: '99999999-9999-4999-8999-999999999801', status: 'active' }, ctx())).rejects.toThrow()
     await expect(updateTrackingJob.execute({ id: JOB, tenantId: TENANT, organizationId: '99999999-9999-4999-8999-999999999801', referenceValue: 'X' } as never, ctx())).rejects.toThrow()

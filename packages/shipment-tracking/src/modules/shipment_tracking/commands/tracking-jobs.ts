@@ -191,8 +191,21 @@ const updateTrackingJob: CommandHandler<TrackingJobUpdate, { id: string }> = {
     const job = await em.findOne(TrackingJob, scope)
     if (!job) throw new Error('Tracking job not found')
     const target = job as unknown as Record<string, unknown>
+    // What the job tracks, as it was: the drawer sends carrier and reference with every save, so only a real change
+    // counts (p36's check: a new number kept the provider's old shipment — polled the old container under the new one).
+    const identity = (j: Record<string, unknown>) => [j.carrierCode, j.referenceType, j.referenceValue].map((v) => String(v ?? '').trim().toUpperCase()).join('|')
+    const before = identity(target)
     for (const field of EDITABLE_FIELDS) {
       if (input[field] !== undefined) target[field] = input[field]
+    }
+    if (identity(target) !== before) {
+      // Another shipment: the provider's id is the old one's — the next poll registers anew; its not-found count is
+      // the old one's too. An active job is polled now.
+      target.providerShipmentId = null
+      target.notFoundCount = 0
+      target.notFoundSince = null
+      target.retryCount = 0
+      if (job.status === 'active') target.nextPollAt = new Date()
     }
     await em.flush()
     await eventBus.emit('shipment_tracking.tracking_job.updated', {
