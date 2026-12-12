@@ -241,6 +241,12 @@ export const trackingJobUpdateSchema = z.object({
     status: z.enum(['active', 'paused', 'deactivated', 'failed', 'completed']).optional(),
     schedule: z.array(z.string()).optional().nullable(),
     nextPollAt: z.coerce.date().optional().nullable(),
+    // GEPARD-813: what the job drawer edits — the schema dropped them, so an edit saved nothing.
+    carrierCode: z.string().trim().min(1).max(50).optional(),
+    referenceType: trackingReferenceTypeSchema.optional(),
+    referenceValue: z.string().trim().min(1).max(100).optional(),
+    originUnlocode: optionalUnLocodeSchema,
+    destinationUnlocode: optionalUnLocodeSchema,
   }).partial(),
 )
 
