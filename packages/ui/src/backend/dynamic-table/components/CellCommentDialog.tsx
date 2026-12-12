@@ -455,6 +455,9 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
         });
         if (ok && created) {
           currentAnnotationId = created.id || created.data?.id;
+          // GEPARD-806: the annotation is ours and empty — setting its id must not re-read the thread while the comment
+          // below is still being written (the re-read brought it back and the append added it again: two entries).
+          foundAnnotation.current = currentAnnotationId ?? null;
           setAnnotationId(currentAnnotationId);
         } else {
           return;
@@ -485,7 +488,8 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
         const newCommentObj: Comment = {
           id: commentResult.id || commentResult.data?.id,
           userId: commentResult.userId || commentResult.user_id || '',
-          userName: commentResult.userName || commentResult.user_name || 'You',
+          // The server answers with the id only: the author is the person writing — „Ty” in Polish (GEPARD-806).
+          userName: commentResult.userName || commentResult.user_name || t('annotations.dialog.you', 'You'),
           content: wireContent,
           audience: 'internal',
           createdAt: new Date().toISOString(),
@@ -494,7 +498,8 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
           originTableId: viewContext ?? null,
           originRowId: originRowId ?? null,
         };
-        setComments(prev => [...prev, newCommentObj]);
+        // Once, even if a re-read already brought it (GEPARD-806).
+        setComments(prev => (newCommentObj.id && prev.some((c) => c.id === newCommentObj.id) ? prev : [...prev, newCommentObj]));
         setNewComment('');
         setPendingMentions([]);
         onAnnotationChange?.();
@@ -504,7 +509,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
     } finally {
       setSubmitting(false);
     }
-  }, [newComment, submitting, annotationId, entityType, viewContext, rowId, columnKey, selectedColor, onAnnotationChange, pendingMentions, buildWireContent, originRowId]);
+  }, [newComment, submitting, annotationId, entityType, viewContext, rowId, columnKey, selectedColor, onAnnotationChange, pendingMentions, buildWireContent, originRowId, t]);
 
   // Bulk color change — calls PUT batch endpoint
   const handleBulkColorChange = useCallback(async (color: string | null) => {
