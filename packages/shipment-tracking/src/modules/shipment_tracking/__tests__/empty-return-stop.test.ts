@@ -26,19 +26,20 @@ type RawEvent = Record<string, unknown>
 
 function rawEquipmentEvent(
   container: string,
-  code: 'GTIN' | 'LOAD' | 'GTOT' | 'DLVR' | 'DISC',
+  code: 'GTIN' | 'LOAD' | 'GTOT' | 'DLVR' | 'DISC' | 'STUF',
   empty: 'EMPTY' | 'LADEN' | null,
-  classifier: 'ACT' | 'EST' = 'ACT',
+  classifier: 'ACT' | 'EST' | 'PLN' = 'ACT',
   eventDateTime = '2026-06-01T10:00:00Z',
+  location = DEST,
 ): RawEvent {
   const event: RawEvent = {
     eventType: 'EQUIPMENT',
     equipmentEventTypeCode: code,
-    eventId: `evt-${container}-${code}-${empty ?? 'NA'}-${eventDateTime}`,
+    eventId: `evt-${container}-${code}-${empty ?? 'NA'}-${eventDateTime}-${location}`,
     eventDateTime,
     eventClassifierCode: classifier,
     equipmentReference: container,
-    eventLocation: { unLocationCode: DEST, locationName: 'Gdansk' },
+    eventLocation: { unLocationCode: location, locationName: location },
   }
   if (empty) event.emptyIndicatorCode = empty
   return event
@@ -149,11 +150,14 @@ function makeService(fetchedEvents: CarrierFetchedEvent[]) {
 }
 
 describe('empty-return auto-stop (pollTrackingJob)', () => {
+  /** Discharged laden at the destination 10 days ago (inside the 30-day backup), returned empty 4 days later. */
+  const backEmpty = (container: string): RawEvent[] => [
+    rawEquipmentEvent(container, 'DISC', 'LADEN', 'ACT', daysAgoIso(10)),
+    rawEquipmentEvent(container, 'GTIN', 'EMPTY', 'ACT', daysAgoIso(6)),
+  ]
+
   it('stops the job once all containers are returned empty', async () => {
-    const events = parseDcsaEvents(
-      [rawEquipmentEvent('CONT0000001', 'GTIN', 'EMPTY'), rawEquipmentEvent('CONT0000002', 'GTIN', 'EMPTY')],
-      'MSC',
-    )
+    const events = parseDcsaEvents([...backEmpty('CONT0000001'), ...backEmpty('CONT0000002')], 'MSC')
     const { service, job, emitted } = makeService(events)
 
     await service.pollTrackingJob(job.id)
@@ -167,7 +171,7 @@ describe('empty-return auto-stop (pollTrackingJob)', () => {
 
   it('keeps polling while one container is not yet returned empty', async () => {
     const events = parseDcsaEvents(
-      [rawEquipmentEvent('CONT0000001', 'GTIN', 'EMPTY'), rawEquipmentEvent('CONT0000002', 'LOAD', 'LADEN')],
+      [...backEmpty('CONT0000001'), rawEquipmentEvent('CONT0000002', 'LOAD', 'LADEN')],
       'MSC',
     )
     const { service, job, emitted } = makeService(events)
@@ -189,6 +193,67 @@ describe('empty-return auto-stop (pollTrackingJob)', () => {
 
     expect(job.status).toBe('completed')
     expect(job.nextPollAt).toBeNull()
+    expect(emitted.filter((e) => e.event === 'shipment_tracking.tracking_job.completed')).toHaveLength(1)
+  })
+
+  // Export stuffed at the shipper's premises: the empty box is gated in EMPTY at the
+  // stuffing place before it is packed. That is the start of the journey, not its end.
+  it('does NOT stop an export on the empty gate-in at the stuffing place', async () => {
+    const events = parseDcsaEvents(
+      [
+        rawEquipmentEvent('CONT0000001', 'GTOT', 'EMPTY', 'ACT', '2026-11-30T16:48:00Z', 'XXDEP'),
+        rawEquipmentEvent('CONT0000001', 'GTIN', 'EMPTY', 'ACT', '2026-12-01T07:45:00Z', 'XXSTF'),
+        rawEquipmentEvent('CONT0000001', 'STUF', 'LADEN', 'PLN', '2026-12-01T08:00:00Z', 'XXSTF'),
+        rawEquipmentEvent('CONT0000001', 'GTIN', 'LADEN', 'ACT', '2026-12-01T13:17:00Z', 'XXDEP'),
+        rawEquipmentEvent('CONT0000001', 'LOAD', 'LADEN', 'PLN', '2026-12-16T06:30:00Z', 'XXPOL'),
+        rawEquipmentEvent('CONT0000001', 'DISC', 'LADEN', 'PLN', '2027-02-01T06:00:00Z', DEST),
+      ],
+      'Hapag-Lloyd',
+    )
+    const { service, job, emitted } = makeService(events)
+
+    await service.pollTrackingJob(job.id)
+
+    expect(job.status).toBe('active')
+    expect(emitted.some((e) => e.event === 'shipment_tracking.tracking_job.completed')).toBe(false)
+  })
+
+  it('does NOT stop a job whose empty box was only picked up and returned at origin', async () => {
+    const events = parseDcsaEvents(
+      [
+        rawEquipmentEvent('CONT0000001', 'GTOT', 'EMPTY', 'ACT', '2026-10-15T13:01:00Z', 'XXPOL'),
+        rawEquipmentEvent('CONT0000001', 'GTIN', 'EMPTY', 'ACT', '2026-10-20T11:54:00Z', 'XXPOL'),
+      ],
+      'MSC',
+    )
+    const { service, job, emitted } = makeService(events)
+
+    await service.pollTrackingJob(job.id)
+
+    expect(job.status).toBe('active')
+    expect(emitted.some((e) => e.event === 'shipment_tracking.tracking_job.completed')).toBe(false)
+  })
+
+  // The carrier sent no laden move for the box, only the vessel's actual arrival at the
+  // job's destination; an empty return after that arrival still ends the journey.
+  it('stops the job on an empty return after the vessel actually arrived at the destination', async () => {
+    const arrival: RawEvent = {
+      eventType: 'TRANSPORT',
+      transportEventTypeCode: 'ARRI',
+      eventId: 'evt-vessel-arri',
+      eventDateTime: daysAgoIso(10),
+      eventClassifierCode: 'ACT',
+      transportCall: { UNLocationCode: DEST },
+    }
+    const events = parseDcsaEvents(
+      [arrival, rawEquipmentEvent('CONT0000001', 'GTIN', 'EMPTY', 'ACT', daysAgoIso(6))],
+      'MSC',
+    )
+    const { service, job, emitted } = makeService(events)
+
+    await service.pollTrackingJob(job.id)
+
+    expect(job.status).toBe('completed')
     expect(emitted.filter((e) => e.event === 'shipment_tracking.tracking_job.completed')).toHaveLength(1)
   })
 

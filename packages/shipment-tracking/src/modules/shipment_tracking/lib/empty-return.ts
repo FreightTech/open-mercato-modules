@@ -4,9 +4,13 @@
  * A container is done when the carrier reports either:
  *
  * - **Empty return** (DCSA carriers) — an actual (`ACT`) empty gate-in
- *   (`GTIN` + `emptyIndicatorCode === 'EMPTY'`). Keying on the empty flag is
- *   unambiguous: a *laden* `GTIN` is the export-origin gate-in (see
- *   `route-inference.ts`), so this can never fire at origin.
+ *   (`GTIN` + `emptyIndicatorCode === 'EMPTY'`) that comes AFTER the box
+ *   travelled laden (an actual laden move of that container, or an actual
+ *   discharge) or after the vessel actually arrived at the job's destination.
+ *   The order matters: with stuffing at the shipper's premises a carrier reports
+ *   the empty box gated in EMPTY at the stuffing place before it is packed, and
+ *   an empty box picked up and handed back at origin is gated in EMPTY with no
+ *   voyage at all. Neither ends a journey.
  * - **Delivered to consignee** (COSCO) — an actual `DLVR` event. COSCO never
  *   emits `GTIN`/`emptyIndicatorCode`, so it needs its own terminal signal.
  *   `DLVR` is COSCO-exclusive (no other adapter or fixture emits it), so this
@@ -59,26 +63,62 @@ export function isFinalDelivery(e: EmptyReturnEvent): boolean {
   return e.eventType === 'EQUIPMENT' && e.eventCode === 'DLVR' && e.eventClassifierCode === 'ACT'
 }
 
-/** A container is done when it is returned empty (DCSA) or delivered (COSCO). */
+/**
+ * An event that CAN end a container's journey: an empty return (DCSA) or a delivery
+ * (COSCO). An empty return only ends it after the box travelled laden — see
+ * `allContainersComplete`, which checks the order.
+ */
 export function isContainerComplete(e: EmptyReturnEvent): boolean {
   return isEmptyGateIn(e) || isFinalDelivery(e)
 }
 
 /**
+ * An actual move of the container while full: any `ACT` equipment event flagged
+ * LADEN, or an actual discharge that is not flagged EMPTY (some carriers leave the
+ * flag off a discharge).
+ */
+export function isActualLadenMove(e: EmptyReturnEvent): boolean {
+  if (e.eventType !== 'EQUIPMENT' || e.eventClassifierCode !== 'ACT') return false
+  return e.emptyIndicatorCode === 'LADEN' || (e.eventCode === 'DISC' && e.emptyIndicatorCode !== 'EMPTY')
+}
+
+function timeOf(e: EmptyReturnEvent): number {
+  return e.eventDateTime ? new Date(e.eventDateTime).getTime() : NaN
+}
+
+/**
  * True when the job has ≥1 discovered container and every one has completed its
- * journey (empty return or delivery), i.e. polling can stop.
+ * journey, i.e. polling can stop. A container is complete when it was delivered
+ * (COSCO `DLVR`), or returned empty AFTER it travelled laden or after the vessel
+ * actually arrived at `destinationUnlocode`. An empty gate-in with neither before it
+ * is the start of an export (stuffing at the shipper's) or a box handed back unused.
  */
 export function allContainersComplete(
   events: readonly EmptyReturnEvent[],
   containerNumbers: ReadonlySet<string>,
+  destinationUnlocode?: string | null,
 ): boolean {
   if (containerNumbers.size === 0) return false
-  const complete = new Set<string>()
+  let arrivedAt = Infinity
+  const delivered = new Set<string>()
+  const firstLaden = new Map<string, number>()
+  const lastEmptyBack = new Map<string, number>()
   for (const e of events) {
-    if (e.equipmentReference && isContainerComplete(e)) complete.add(e.equipmentReference)
+    const t = timeOf(e)
+    if (!Number.isNaN(t) && isDestinationArrival(e, destinationUnlocode)) arrivedAt = Math.min(arrivedAt, t)
+    const c = e.equipmentReference
+    if (!c) continue
+    if (isFinalDelivery(e)) delivered.add(c)
+    if (Number.isNaN(t)) continue
+    if (isActualLadenMove(e)) firstLaden.set(c, Math.min(firstLaden.get(c) ?? Infinity, t))
+    if (isEmptyGateIn(e)) lastEmptyBack.set(c, Math.max(lastEmptyBack.get(c) ?? -Infinity, t))
   }
   for (const c of containerNumbers) {
-    if (!complete.has(c)) return false
+    if (delivered.has(c)) continue
+    const back = lastEmptyBack.get(c)
+    if (back === undefined) return false
+    const travelled = Math.min(firstLaden.get(c) ?? Infinity, arrivedAt)
+    if (!(travelled < back)) return false
   }
   return true
 }
