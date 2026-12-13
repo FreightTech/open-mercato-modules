@@ -1,5 +1,5 @@
 import type { CarrierAdapter, CarrierFetchResult, CarrierAdapterTestResult } from '../carrier-adapter'
-import { extractDocumentReferences } from '../carrier-adapter'
+import { extractDocumentReferences, CarrierReferenceNotFoundError } from '../carrier-adapter'
 import type { TrackingReferenceType } from '../../data/entities'
 import { buildDcsaQueryParams } from '../dcsa-params'
 import { parseDcsaEvents } from '../dcsa-event-parser'
@@ -58,7 +58,19 @@ export class HapagLloydAdapter implements CarrierAdapter {
           throw new Error(`Hapag-Lloyd API error (${response.status}): ${errorText}`)
         }
 
-        const data = await response.json()
+        // Hapag-Lloyd answers a reference it does not know with a success status and an
+        // EMPTY body (a known reference with nothing new is `[]`). Reading that as JSON
+        // threw "Unexpected end of JSON input" and the job was retried to 'failed'.
+        const body = await response.text()
+        if (body.trim() === '') {
+          throw new CarrierReferenceNotFoundError({
+            carrierCode: this.carrierCode,
+            referenceType: input.referenceType,
+            referenceValue: input.referenceValue,
+            message: `Hapag-Lloyd API returned an empty response for ${input.referenceType} ${input.referenceValue}`,
+          })
+        }
+        const data = JSON.parse(body)
         const events = parseDcsaEvents(data, 'Hapag-Lloyd')
         const { bookingNumber, bolNumber } = extractDocumentReferences(events)
 

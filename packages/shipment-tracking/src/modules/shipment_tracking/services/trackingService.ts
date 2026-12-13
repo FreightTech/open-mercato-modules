@@ -923,11 +923,11 @@ export class TrackingService {
     await this.emitShipmentDerivedChanges(polledShipments, statusChanges, etaChanges, etdChanges)
 
     // Whole shipment done once every tracked container has completed its
-    // journey (empty return for DCSA carriers, delivery for COSCO), OR — as a
-    // backup when that event never arrives — once it arrived at its destination
-    // port more than STALE_AFTER_ARRIVAL_DAYS ago.
+    // journey (empty return after it travelled laden for DCSA carriers, delivery
+    // for COSCO), OR — as a backup when that event never arrives — once it arrived
+    // at its destination port more than STALE_AFTER_ARRIVAL_DAYS ago.
     const allComplete =
-      allContainersComplete(allEvents, containerNumbers) ||
+      allContainersComplete(allEvents, containerNumbers, job.destinationUnlocode) ||
       destinationArrivedBefore(allEvents, job.destinationUnlocode, staleArrivalCutoff())
 
     return { shipmentsCreated, shipmentsUpdated, allComplete }
