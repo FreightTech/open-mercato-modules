@@ -567,6 +567,17 @@ export interface ResolvePerspectiveStateInput {
  * so whether a host's hidden columns survived depended on effect ordering. Anything
  * that applies a perspective now goes through here.
  */
+/**
+ * GEPARD-839 (GT 14.12, "kolumny się mieszają po każdej aktualizacji"): the base view's visible columns IN THE ORDER THE
+ * USER SAVED THEM, then each newcomer the table shows by default, at the end in declared order — a new feature is seen
+ * at once and nothing the user arranged moves. Rebuilding the whole list in declaration order lost every arrangement as
+ * soon as the table gained a column, even one hidden by default. A saved key the table no longer declares is left to
+ * the table, as for a view with no newcomer (it renders nothing).
+ */
+export function withNewcomers(saved: readonly string[], declared: readonly string[], newcomers: readonly string[]): string[] {
+  return [...saved, ...declared.filter((k) => newcomers.includes(k) && !saved.includes(k))]
+}
+
 export function resolvePerspectiveState({
   baseColumns,
   perspective,
@@ -605,13 +616,7 @@ export function resolvePerspectiveState({
     // the raw stored maps still exist; see `apiToDynamicTable`.
     const unseen = isBase ? (perspective.unseenColumns ?? []) : [];
     const visibleColumns = unseen.length > 0
-      // Declaration order, not appended at the end: a column's position in the
-      // table config is a design decision, and dropping every newcomer at the
-      // far right would put "Case" after "Actions".
-      ? dedupeColumnKeys(baseColumns.map(c => c.data)).filter(
-          k => perspective.columns.visible.includes(k)
-            || (unseen.includes(k) && !defaultHiddenColumns.includes(k)),
-        )
+      ? withNewcomers(perspective.columns.visible, dedupeColumnKeys(baseColumns.map(c => c.data)), unseen.filter(k => !defaultHiddenColumns.includes(k)))
       : perspective.columns.visible;
     // The incoming `hidden` list ALREADY contains every unseen column, because
     // it is derived as "the table's columns minus the visible ones". So the

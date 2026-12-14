@@ -105,7 +105,9 @@ describe('resolvePerspectiveState — defaultGrouping', () => {
       ...over,
     })
 
-    it('adopts a new column at its DECLARED position, not appended at the end', () => {
+    // GEPARD-839 (GT 14.12): the new column is adopted AT THE END. Placing it at its declared position rebuilt the whole
+    // list in declaration order and lost every user's arrangement on each deploy that added a column.
+    it('adopts a new column at the end, the user\'s order kept', () => {
       const state = resolvePerspectiveState({
         baseColumns: cols('name', 'caseNumber', 'documentType', 'actions'),
         perspective: base({
@@ -113,7 +115,7 @@ describe('resolvePerspectiveState — defaultGrouping', () => {
           unseenColumns: ['caseNumber'],
         }),
       })
-      expect(state.visibleColumns).toEqual(['name', 'caseNumber', 'documentType', 'actions'])
+      expect(state.visibleColumns).toEqual(['name', 'documentType', 'actions', 'caseNumber'])
     })
 
     it('respects a column the user HID — no opinion means absent, not hidden', () => {
