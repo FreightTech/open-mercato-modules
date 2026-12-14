@@ -4472,7 +4472,10 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         // Load the perspective's config into the working state, then open
         // the panel pre-populated for editing. Saving with the same name
         // updates it in place (save upserts by name).
-        handlePerspectiveSelect(id);
+        // GEPARD-835 (14.12): the view already on screen is NOT loaded again — that reset the working state to the
+        // saved one, so a filter just set with a column's funnel vanished as the panel opened and "Save view" wrote
+        // the old filters back. Its panel opens on what the person sees, as "Default view" › Configure already does.
+        if (id !== activePerspectiveId) handlePerspectiveSelect(id);
         setEditingPerspectiveId(id);
         setConfigureBaseView(false);
         setConfigPanelInitialSection(null);
