@@ -167,6 +167,7 @@ export { TableDateFormatContext, useTableDateFormat } from './hooks/useTableDate
 
 // Cell comments
 export { default as CellCommentDialog } from './components/CellCommentDialog';
+export type { CellCommentContext } from './utils/cellContext';
 export { useAnnotations, annotationKey } from './hooks/useAnnotations';
 export type {
   CellAnnotationInfo,

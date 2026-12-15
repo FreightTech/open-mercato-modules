@@ -8,6 +8,7 @@ import { annotationIdBatches } from '../hooks/useAnnotations';
 import MentionPopup from './MentionPopup';
 import { CommentMarkdown, toggleTaskInContent } from './commentMarkdown';
 import type { MentionPopupHandle } from './MentionPopup';
+import type { CellCommentContext } from '../utils/cellContext';
 
 /**
  * The swatch picker. `bg` names the SAME token the annotated cell paints with
@@ -132,6 +133,12 @@ interface CellCommentDialogProps {
    * the table read them): the dialog finds the cell's annotation itself, with one read of its row.
    */
   findAnnotation?: boolean;
+  /**
+   * GEPARD-955 — what the cell and its row showed when the dialog was opened. Sent with a comment written here, so the
+   * people it reaches see what it is about (FMS komunikacja: the card under the message). Additive: a server that does
+   * not know the field ignores it.
+   */
+  cellContext?: CellCommentContext | null;
 }
 
 function extractMentionIds(text: string): string[] {
@@ -160,6 +167,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
   bulkCells,
   originRowId,
   findAnnotation = false,
+  cellContext = null,
 }) => {
   const t = useT();
   const isBulkMode = bulkCells && bulkCells.length > 1;
@@ -480,6 +488,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
             ...(originRowId ? { originRowId } : {}),
             // FMS messaging 1.4: the column's title and the row's name, so the mention says where it was written.
             ...(mentionedUserIds.length > 0 ? { mentionedUserIds, columnTitle: columnTitle || null, rowLabel: rowLabel || null } : {}),
+            ...(cellContext ? { cellContext } : {}),
           }),
         },
       );
@@ -509,7 +518,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
     } finally {
       setSubmitting(false);
     }
-  }, [newComment, submitting, annotationId, entityType, viewContext, rowId, columnKey, selectedColor, onAnnotationChange, pendingMentions, buildWireContent, originRowId, t]);
+  }, [newComment, submitting, annotationId, entityType, viewContext, rowId, columnKey, selectedColor, onAnnotationChange, pendingMentions, buildWireContent, originRowId, cellContext, t]);
 
   // Bulk color change — calls PUT batch endpoint
   const handleBulkColorChange = useCallback(async (color: string | null) => {
