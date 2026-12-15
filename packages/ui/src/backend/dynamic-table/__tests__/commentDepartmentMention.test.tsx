@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { render, fireEvent, waitFor, screen } from '@testing-library/react'
 import { I18nProvider } from '@open-mercato/shared/lib/i18n/context'
-import CellCommentDialog, { hasOpenTaskLine, mentionedIdsOf } from '../components/CellCommentDialog'
+import CellCommentDialog, { duePresets, hasOpenTaskLine, mentionedIdsOf } from '../components/CellCommentDialog'
 
 /**
  * GEPARD-955 (FMS komunikacja, Karol 10–11.12): in a cell comment
@@ -83,11 +83,13 @@ describe('GEPARD-955 — @dział, task due date, a refused comment', () => {
   it('offers a due date once the comment has an open task line, and sends it', async () => {
     dialog()
     type('sprawdzić')
-    expect(document.querySelector('[data-comment-task-due]')).toBeNull()
+    expect(document.querySelector('[data-comment-task-due-toggle]')).toBeNull()
     type('sprawdzić\n- [ ] wystawić korektę FV')
-    const due = document.querySelector('[data-comment-task-due]') as HTMLInputElement
-    expect(due).not.toBeNull()
-    fireEvent.change(due, { target: { value: '2026-12-18' } })
+    const toggle = document.querySelector('[data-comment-task-due-toggle]') as HTMLButtonElement
+    expect(toggle).not.toBeNull()
+    fireEvent.click(toggle)
+    fireEvent.change(document.querySelector('[data-comment-task-due]')!, { target: { value: '2026-12-18' } })
+    expect(toggle.textContent).toContain('2026')
     fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true })
     await waitFor(() => expect(calls.some((c) => c.init?.method === 'POST' && c.url.includes('/comments'))).toBe(true))
     expect(postBody().taskDueDate).toBe('2026-12-18')
@@ -96,7 +98,8 @@ describe('GEPARD-955 — @dział, task due date, a refused comment', () => {
   it('sends no due date when the comment has no open task', async () => {
     dialog()
     type('- [ ] x')
-    fireEvent.change(document.querySelector('[data-comment-task-due]')!, { target: { value: '2026-12-18' } })
+    fireEvent.click(document.querySelector('[data-comment-task-due-toggle]')!)
+    fireEvent.click(document.querySelector('[data-comment-task-due-preset="tomorrow"]')!)
     type('- [x] x')
     fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true })
     await waitFor(() => expect(calls.some((c) => c.init?.method === 'POST' && c.url.includes('/comments'))).toBe(true))
@@ -110,6 +113,13 @@ describe('GEPARD-955 — @dział, task due date, a refused comment', () => {
     fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true })
     await waitFor(() => expect(flash).toHaveBeenCalledWith('Validation failed', 'error'))
     expect(field().value).toBe('uwaga')
+  })
+})
+
+describe('duePresets', () => {
+  it('today, tomorrow, this Friday (today on a Friday) and a week on', () => {
+    expect(duePresets(new Date(2026, 11, 15)).map((p) => p.day)).toEqual(['2026-12-15', '2026-12-16', '2026-12-18', '2026-12-22'])
+    expect(duePresets(new Date(2026, 11, 18))[2].day).toBe('2026-12-18')
   })
 })
 

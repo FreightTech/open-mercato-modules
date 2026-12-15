@@ -3069,6 +3069,7 @@ tr[data-row-highlighted="true"] td[data-cell-selected="true"] {
 /* GEPARD-319 — one row under the field: task · colour · (delete all) · send. */
 .hot-comment-input-footer {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
     margin-top: 6px;
@@ -3078,26 +3079,62 @@ tr[data-row-highlighted="true"] td[data-cell-selected="true"] {
     flex: 1;
 }
 
-/* GEPARD-955 — the due date of the comment's tasks: a pill next to „add a task”, shown once there is an open task line. */
+/* GEPARD-955 — the due date of the comment's tasks: a pill next to „add a task” (shown once there is an open task
+   line) that opens a row of quick dates, like the colour row. */
 .hot-comment-due {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     height: 28px;
-    padding: 0 8px;
+    padding: 0 10px;
     border: 1px solid var(--m3-outline-variant);
     border-radius: var(--m3-shape-full);
+    background: transparent;
     color: var(--m3-on-surface-variant);
+    font: inherit;
+    font-size: var(--text-body-regular-xs, 12px);
+    cursor: pointer;
 }
 
-.hot-comment-due input {
-    border: none;
+.hot-comment-due:hover,
+.hot-comment-due[aria-expanded="true"] {
+    background: var(--m3-state-layer-hover);
+    color: var(--m3-on-surface);
+}
+
+.hot-comment-due[data-active] {
+    border-color: transparent;
+    background: var(--m3-secondary-container);
+    color: var(--m3-on-secondary-container);
+}
+
+.hot-comment-due-menu {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    order: 10;
+    padding-top: 4px;
+}
+
+.hot-comment-due-menu button,
+.hot-comment-due-menu input {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--m3-outline-variant);
+    border-radius: var(--m3-shape-full);
     background: transparent;
     color: var(--m3-on-surface);
     font: inherit;
     font-size: var(--text-body-regular-xs, 12px);
-    outline: none;
-    padding: 0;
+    cursor: pointer;
+}
+
+.hot-comment-due-menu button[aria-pressed="true"] {
+    border-color: transparent;
+    background: var(--m3-secondary-container);
+    color: var(--m3-on-secondary-container);
 }
 
 .hot-comment-tool-btn {

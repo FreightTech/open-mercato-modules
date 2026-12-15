@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { CalendarClock, ListChecks, MapPin, Send, Truck, X } from 'lucide-react';
 import ReactDOM from 'react-dom';
-import { useT } from '@open-mercato/shared/lib/i18n/context';
+import { useLocale, useT } from '@open-mercato/shared/lib/i18n/context';
 import { apiCall } from '../../utils/apiCall';
 import { flash } from '../../FlashMessages';
 import { annotationIdBatches } from '../hooks/useAnnotations';
@@ -114,7 +114,34 @@ export function mentionedIdsOf(mentions: ReadonlyArray<PendingMention>): string[
   return [...new Set(ids.filter((id) => UUID.test(id)))].slice(0, 200);
 }
 
+/** A day as YYYY-MM-DD in the person's own calendar. */
+function dayKey(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** GEPARD-955 — the quick due dates of a comment's tasks (the same as „Poproś o…” in FMS). */
+export function duePresets(now: Date): Array<{ key: 'today' | 'tomorrow' | 'friday' | 'week'; day: string }> {
+  const plus = (n: number) => { const d = new Date(now); d.setDate(d.getDate() + n); return dayKey(d); };
+  return [
+    { key: 'today', day: plus(0) },
+    { key: 'tomorrow', day: plus(1) },
+    { key: 'friday', day: plus((5 - now.getDay() + 7) % 7) },
+    { key: 'week', day: plus(7) },
+  ];
+}
+
 /** GEPARD-955 — an open task line („- [ ] …”) in the comment being written: its tasks can take a due date. */
+/** A YYYY-MM-DD day as the person reads it (18.12.2026 in Polish). */
+function formatDay(day: string, locale: string | undefined): string {
+  const [y, m, d] = day.split('-').map(Number);
+  try {
+    return new Date(y, m - 1, d).toLocaleDateString(locale || undefined, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  } catch {
+    return day;
+  }
+}
+
 export function hasOpenTaskLine(text: string): boolean {
   return /^\s*[-*] \[ \]\s+\S/m.test(text);
 }
@@ -188,11 +215,13 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
   cellContext = null,
 }) => {
   const t = useT();
+  const locale = useLocale();
   const isBulkMode = bulkCells && bulkCells.length > 1;
   const [comments, setComments] = useState<Comment[]>([]);
   const [newComment, setNewComment] = useState('');
   // GEPARD-955 — „do kiedy” for the open „- [ ]” lines of the comment being written (YYYY-MM-DD).
   const [taskDue, setTaskDue] = useState<string | null>(null);
+  const [dueOpen, setDueOpen] = useState(false);
   const [selectedColor, setSelectedColor] = useState<string | null>(initialColor || null);
   const [annotationId, setAnnotationId] = useState<string | null>(initialAnnotationId || null);
   const [loading, setLoading] = useState(false);
@@ -533,6 +562,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
         setNewComment('');
         setPendingMentions([]);
         setTaskDue(null);
+        setDueOpen(false);
         onAnnotationChange?.();
       } else {
         // GEPARD-955 — a refused comment stays in the field and says so (it used to vanish from the list in silence).
@@ -915,7 +945,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
               onSelect={handleMentionSelect}
               onClose={() => setMentionState(null)}
               visible
-              departmentLabel={(count) => t('annotations.mention.department', 'Whole department · {count}', { count: String(count) })}
+              departmentLabel={(count) => t('annotations.mention.department', 'Whole department · {n}', { n: String(count) })}
             />
           )}
         </div>
@@ -932,16 +962,20 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
           </button>
           {!isBulkMode && hasOpenTaskLine(newComment) ? (
             // GEPARD-955 — the comment's tasks get a due date (FMS: the task in the person's „Do zrobienia”).
-            <label className="hot-comment-due" title={t('annotations.dialog.taskDue', 'Due date of the tasks')}>
+            <button
+              type="button"
+              className="hot-comment-due"
+              onClick={() => setDueOpen((open) => !open)}
+              aria-expanded={dueOpen}
+              data-active={taskDue ? '' : undefined}
+              title={t('annotations.dialog.dueHint', 'By when — for the tasks in this comment')}
+              data-comment-task-due-toggle=""
+            >
               <CalendarClock size={14} aria-hidden="true" />
-              <input
-                type="date"
-                value={taskDue ?? ''}
-                onChange={(e) => setTaskDue(e.target.value || null)}
-                aria-label={t('annotations.dialog.taskDue', 'Due date of the tasks')}
-                data-comment-task-due=""
-              />
-            </label>
+              {taskDue
+                ? t('annotations.dialog.dueChip', 'due {date}', { date: formatDay(taskDue, locale) })
+                : t('annotations.dialog.due', 'Due date')}
+            </button>
           ) : null}
           <button
             type="button"
@@ -974,6 +1008,37 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
                   {item.value === null ? <X size={11} strokeWidth={2.5} aria-hidden="true" /> : null}
                 </button>
               ))}
+            </div>
+          )}
+          {dueOpen && !isBulkMode && hasOpenTaskLine(newComment) && (
+            <div className="hot-comment-due-menu" role="group" aria-label={t('annotations.dialog.dueHint', 'By when — for the tasks in this comment')}>
+              {duePresets(new Date()).map((p) => (
+                <button
+                  type="button"
+                  key={p.key}
+                  aria-pressed={taskDue === p.day}
+                  onClick={() => { setTaskDue(taskDue === p.day ? null : p.day); setDueOpen(false); }}
+                  data-comment-task-due-preset={p.key}
+                >
+                  {p.key === 'today' ? t('annotations.dialog.dueToday', 'Today')
+                    : p.key === 'tomorrow' ? t('annotations.dialog.dueTomorrow', 'Tomorrow')
+                    : p.key === 'friday' ? t('annotations.dialog.dueFriday', 'By Friday')
+                    : t('annotations.dialog.dueWeek', 'In a week')}
+                </button>
+              ))}
+              <input
+                type="date"
+                min={dayKey(new Date())}
+                value={taskDue ?? ''}
+                onChange={(e) => setTaskDue(e.target.value || null)}
+                aria-label={t('annotations.dialog.duePick', 'Another date')}
+                data-comment-task-due=""
+              />
+              {taskDue ? (
+                <button type="button" onClick={() => { setTaskDue(null); setDueOpen(false); }} data-comment-task-due-none="">
+                  {t('annotations.dialog.dueNone', 'No due date')}
+                </button>
+              ) : null}
             </div>
           )}
           {isBulkMode && comments.length > 0 && comments.every(deletable) && (
