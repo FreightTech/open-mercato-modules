@@ -3078,6 +3078,28 @@ tr[data-row-highlighted="true"] td[data-cell-selected="true"] {
     flex: 1;
 }
 
+/* GEPARD-955 — the due date of the comment's tasks: a pill next to „add a task”, shown once there is an open task line. */
+.hot-comment-due {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--m3-outline-variant);
+    border-radius: var(--m3-shape-full);
+    color: var(--m3-on-surface-variant);
+}
+
+.hot-comment-due input {
+    border: none;
+    background: transparent;
+    color: var(--m3-on-surface);
+    font: inherit;
+    font-size: var(--text-body-regular-xs, 12px);
+    outline: none;
+    padding: 0;
+}
+
 .hot-comment-tool-btn {
     width: 28px;
     height: 28px;

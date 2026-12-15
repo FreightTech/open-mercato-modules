@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { ListChecks, MapPin, Send, Truck, X } from 'lucide-react';
+import { CalendarClock, ListChecks, MapPin, Send, Truck, X } from 'lucide-react';
 import ReactDOM from 'react-dom';
 import { useT } from '@open-mercato/shared/lib/i18n/context';
 import { apiCall } from '../../utils/apiCall';
@@ -99,6 +99,24 @@ interface BulkCell {
 interface PendingMention {
   id: string;
   name: string;
+  /** GEPARD-955 — a department (@dział): the people it stands for. Its own id is not a person. */
+  members?: string[];
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * GEPARD-955 — who a comment mentions: each person, and every person of each department mentioned (FMS @dział). Only
+ * person ids (a department's own id is no person and the API refuses it), each once, at most the 200 the API takes.
+ */
+export function mentionedIdsOf(mentions: ReadonlyArray<PendingMention>): string[] {
+  const ids = mentions.flatMap((m) => (m.members && m.members.length ? m.members : [m.id]));
+  return [...new Set(ids.filter((id) => UUID.test(id)))].slice(0, 200);
+}
+
+/** GEPARD-955 — an open task line („- [ ] …”) in the comment being written: its tasks can take a due date. */
+export function hasOpenTaskLine(text: string): boolean {
+  return /^\s*[-*] \[ \]\s+\S/m.test(text);
 }
 
 interface MentionState {
@@ -173,6 +191,8 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
   const isBulkMode = bulkCells && bulkCells.length > 1;
   const [comments, setComments] = useState<Comment[]>([]);
   const [newComment, setNewComment] = useState('');
+  // GEPARD-955 — „do kiedy” for the open „- [ ]” lines of the comment being written (YYYY-MM-DD).
+  const [taskDue, setTaskDue] = useState<string | null>(null);
   const [selectedColor, setSelectedColor] = useState<string | null>(initialColor || null);
   const [annotationId, setAnnotationId] = useState<string | null>(initialAnnotationId || null);
   const [loading, setLoading] = useState(false);
@@ -414,7 +434,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
   }, [pendingMentions]);
 
   // Handle mention selection from popup
-  const handleMentionSelect = useCallback((user: { id: string; name: string; email: string }) => {
+  const handleMentionSelect = useCallback((user: { id: string; name: string; email: string; members?: string[] }) => {
     if (!mentionState || !textareaRef.current) return;
 
     const displayName = user.name || user.email;
@@ -426,7 +446,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
     setNewComment(updatedComment);
     setPendingMentions((prev) => {
       if (prev.some((m) => m.id === user.id)) return prev;
-      return [...prev, { id: user.id, name: displayName }];
+      return [...prev, { id: user.id, name: displayName, ...(user.members?.length ? { members: user.members } : {}) }];
     });
     setMentionState(null);
 
@@ -472,7 +492,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
         }
       }
 
-      const mentionedUserIds = pendingMentions.map((m) => m.id);
+      const mentionedUserIds = mentionedIdsOf(pendingMentions);
       const wireContent = buildWireContent(newComment.trim());
 
       // Add comment
@@ -489,6 +509,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
             // FMS messaging 1.4: the column's title and the row's name, so the mention says where it was written.
             ...(mentionedUserIds.length > 0 ? { mentionedUserIds, columnTitle: columnTitle || null, rowLabel: rowLabel || null } : {}),
             ...(cellContext ? { cellContext } : {}),
+            ...(taskDue && hasOpenTaskLine(newComment) ? { taskDueDate: taskDue } : {}),
           }),
         },
       );
@@ -511,14 +532,19 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
         setComments(prev => (newCommentObj.id && prev.some((c) => c.id === newCommentObj.id) ? prev : [...prev, newCommentObj]));
         setNewComment('');
         setPendingMentions([]);
+        setTaskDue(null);
         onAnnotationChange?.();
+      } else {
+        // GEPARD-955 — a refused comment stays in the field and says so (it used to vanish from the list in silence).
+        flash(commentResult?.error || t('annotations.dialog.commentFailed', 'The comment was not saved'), 'error');
       }
     } catch (error) {
       console.error('Failed to submit comment:', error);
+      flash(t('annotations.dialog.commentFailed', 'The comment was not saved'), 'error');
     } finally {
       setSubmitting(false);
     }
-  }, [newComment, submitting, annotationId, entityType, viewContext, rowId, columnKey, selectedColor, onAnnotationChange, pendingMentions, buildWireContent, originRowId, cellContext, t]);
+  }, [newComment, submitting, annotationId, entityType, viewContext, rowId, columnKey, selectedColor, onAnnotationChange, pendingMentions, buildWireContent, originRowId, cellContext, taskDue, t]);
 
   // Bulk color change — calls PUT batch endpoint
   const handleBulkColorChange = useCallback(async (color: string | null) => {
@@ -560,7 +586,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
 
     setSubmitting(true);
     try {
-      const mentionedUserIds = pendingMentions.map((m) => m.id);
+      const mentionedUserIds = mentionedIdsOf(pendingMentions);
       const wireContent = buildWireContent(newComment.trim());
       const groups = new Map<string, BulkCell[]>();
       for (const cell of bulkCells) {
@@ -889,6 +915,7 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
               onSelect={handleMentionSelect}
               onClose={() => setMentionState(null)}
               visible
+              departmentLabel={(count) => t('annotations.mention.department', 'Whole department · {count}', { count: String(count) })}
             />
           )}
         </div>
@@ -903,6 +930,19 @@ const CellCommentDialog: React.FC<CellCommentDialogProps> = ({
           >
             <ListChecks size={14} />
           </button>
+          {!isBulkMode && hasOpenTaskLine(newComment) ? (
+            // GEPARD-955 — the comment's tasks get a due date (FMS: the task in the person's „Do zrobienia”).
+            <label className="hot-comment-due" title={t('annotations.dialog.taskDue', 'Due date of the tasks')}>
+              <CalendarClock size={14} aria-hidden="true" />
+              <input
+                type="date"
+                value={taskDue ?? ''}
+                onChange={(e) => setTaskDue(e.target.value || null)}
+                aria-label={t('annotations.dialog.taskDue', 'Due date of the tasks')}
+                data-comment-task-due=""
+              />
+            </label>
+          ) : null}
           <button
             type="button"
             className="hot-comment-tool-btn hot-comment-color-current"
