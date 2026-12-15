@@ -89,6 +89,7 @@ import { applyCellWrites } from './handlers/cellWrites';
 import type { CellWrite, CellWriteOrigin, CellWriteReport } from './handlers/cellWrites';
 import { coerceCellValue } from './utils/coerceCellValue';
 import { parseClipboardGrid, selectionToTsv } from './utils/clipboard';
+import { cellContextFromDom, type CellCommentContext } from './utils/cellContext';
 import { detectFillPattern, generateFill, invertFillMode } from './utils/fillPatterns';
 import type { FillMode, FillSeed } from './utils/fillPatterns';
 import { buildFillLines, cellsInRect, computeFillPreview } from './utils/fillGeometry';
@@ -1237,6 +1238,8 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     bulkCells?: { entityType: string; rowId: string; columnKey: string; originRowId?: string }[];
     /** GEPARD-309 (V-MENTIONS 3) — opened by a link before the table read the cell's comments: the dialog finds them itself. */
     findAnnotation?: boolean;
+    /** GEPARD-955 — what the cell and its row showed, sent with a comment written here. */
+    cellContext?: CellCommentContext | null;
   } | null>(null);
 
   // Read-only hover preview of a commented cell's thread (shown on hovering the
@@ -2764,6 +2767,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
           currentColor: info.annotation?.color || null,
           anchorRect: (info.cell as HTMLElement).getBoundingClientRect(),
           originRowId: info.originRowId,
+          cellContext: cellContextFromDom(info.cell, cols, info.colIndex),
         });
         return true;
       }
@@ -2822,6 +2826,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       currentColor: annotation?.color || null,
       anchorRect: (cell as HTMLElement).getBoundingClientRect(),
       originRowId: commentRowKey(rowData),
+      cellContext: cellContextFromDom(cell, cols, colIndex),
     });
     return true;
   }, [enableComments, commentsEntityType, store, cols, resolveCommentTarget, collectBulkCells, annotations, commentRowKey]);
@@ -3044,6 +3049,11 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       currentColor: annotation?.color || null,
       anchorRect,
       originRowId: commentRowKey(firstRowData),
+      cellContext: cellContextFromDom(
+        tableRef.current?.querySelector(`td[data-row="${bounds.startRow}"][data-col="${bounds.startCol}"]`),
+        cols,
+        bounds.startCol,
+      ),
     });
   }, [enableComments, commentsEntityType, store, cols, resolveCommentTarget, collectBulkCells, annotations, columnVirtualizer, dataRowHeight, commentRowKey]);
 
@@ -3483,6 +3493,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         originRowId: commentRowKey(rowData),
         // Not read by the table yet (its read may still be on its way): the dialog finds the cell's comments itself.
         findAnnotation: !annotation,
+        cellContext: colIndex >= 0 ? cellContextFromDom(cell, cols, colIndex) : null,
       });
       leaveAddress();
     }, 120));
@@ -5232,6 +5243,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
           bulkCells={commentDialog.bulkCells}
           originRowId={commentDialog.originRowId}
           findAnnotation={commentDialog.findAnnotation}
+          cellContext={commentDialog.cellContext}
         />
       )}
 

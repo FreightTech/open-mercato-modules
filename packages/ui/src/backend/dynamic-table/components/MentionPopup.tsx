@@ -8,6 +8,8 @@ interface MentionUser {
   id: string;
   name: string;
   email: string;
+  /** GEPARD-955 — a department (FMS @dział): the people it stands for. */
+  members?: string[];
 }
 
 interface MentionPopupProps {
@@ -16,6 +18,8 @@ interface MentionPopupProps {
   onSelect: (user: MentionUser) => void;
   onClose: () => void;
   visible: boolean;
+  /** GEPARD-955 — the line under a department (FMS @dział), in the host's words; „Whole department · n” without it. */
+  departmentLabel?: (count: number) => string;
 }
 
 export interface MentionPopupHandle {
@@ -46,7 +50,7 @@ function getAvatarColor(name: string): string {
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
-const MentionPopup = forwardRef<MentionPopupHandle, MentionPopupProps>(({ query, anchorEl, onSelect, onClose, visible }, ref) => {
+const MentionPopup = forwardRef<MentionPopupHandle, MentionPopupProps>(({ query, anchorEl, onSelect, onClose, visible, departmentLabel }, ref) => {
   const [users, setUsers] = useState<MentionUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -66,6 +70,7 @@ const MentionPopup = forwardRef<MentionPopupHandle, MentionPopupProps>(({ query,
           id: item.id,
           name: item.name || '',
           email: item.email || '',
+          ...(Array.isArray(item.members) ? { members: item.members.filter((m: unknown): m is string => typeof m === 'string') } : {}),
         }));
 
       // FMS messaging 1.4: the people any commenter may mention. `/api/auth/users` needs `auth.users.list` (admins
@@ -164,7 +169,11 @@ const MentionPopup = forwardRef<MentionPopupHandle, MentionPopupProps>(({ query,
               <span style={{ fontWeight: 500, fontSize: 'var(--text-body-regular-sm)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {user.name || user.email}
               </span>
-              {user.name && user.email && (
+              {user.members ? (
+                <span style={{ fontSize: 'var(--text-body-regular-2xs)', color: 'var(--m3-on-surface-variant)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-mention-department="">
+                  {departmentLabel ? departmentLabel(user.members.length) : `Whole department · ${user.members.length}`}
+                </span>
+              ) : user.name && user.email && (
                 <span style={{ fontSize: 'var(--text-body-regular-2xs)', color: 'var(--m3-on-surface-variant)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {user.email}
                 </span>
