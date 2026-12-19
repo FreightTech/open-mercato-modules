@@ -3030,8 +3030,9 @@
    borders (v2 base + density.css) without `!important`.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/* Grid lines: one 1px line right of and under every body cell, a left edge on the first column; no row gap, no
-   rule on the row itself (the cells draw it). */
+/* Grid lines (mockup A2b: 1px #D4D4D8 = --m3-outline): one line right of and under every body cell, a left edge on
+   the first column; no row gap, no rule on the row itself (the cells draw it). Rows are SHEET_ROW_HEIGHT (30 px,
+   set in JS for the virtualiser); the cell is centred in it with no vertical padding, 7px each side. */
 .hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr {
   border-bottom: none;
 }
@@ -3039,28 +3040,45 @@
 .hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr > td.hot-row-header,
 .hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr > td.hot-actions-cell {
   border-top-width: 0;
-  border-bottom: 1px solid var(--m3-outline-variant);
-  border-right: 1px solid var(--m3-outline-variant);
+  border-bottom: 1px solid var(--m3-outline);
+  border-right: 1px solid var(--m3-outline);
   border-radius: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr > td.hot-cell {
+  padding-left: 7px;
+  padding-right: 7px;
 }
 .hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr > td:first-child {
-  border-left: 1px solid var(--m3-outline-variant);
+  border-left: 1px solid var(--m3-outline);
 }
 
-/* Header: the same lines, a top edge on the first header row, the last cell closes the frame. */
+/* Header: the same lines, a top edge on the first header row, the last cell closes the frame. A 30 px row on the
+   neutral fill (#F4F4F5 = --secondary-v2), titles 12px semibold in the body colour. */
 .hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-headers-sticky .hot-table thead tr > th {
-  border-right: 1px solid var(--m3-outline-variant);
-  border-bottom: 1px solid var(--m3-outline-variant);
+  border-right: 1px solid var(--m3-outline);
+  border-bottom: 1px solid var(--m3-outline);
   border-radius: 0;
 }
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-headers-sticky .hot-table thead tr > th.hot-col-header,
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-headers-sticky .hot-table thead tr > th.hot-row-header {
+  height: 30px;
+  padding: 0 7px;
+  background: var(--secondary-v2);
+  color: var(--m3-on-surface);
+  font-size: var(--text-caption-medium-md, 0.75rem);
+  line-height: var(--text-caption-medium-md--line-height, 1rem);
+  font-weight: 600;
+}
 .hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-headers-sticky .hot-table thead tr:first-child > th {
-  border-top: 1px solid var(--m3-outline-variant);
+  border-top: 1px solid var(--m3-outline);
 }
 .hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-headers-sticky .hot-table thead tr > th:first-child {
-  border-left: 1px solid var(--m3-outline-variant);
+  border-left: 1px solid var(--m3-outline);
 }
 .hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-headers-sticky .hot-table thead tr > th:last-child {
-  border-right: 1px solid var(--m3-outline-variant);
+  border-right: 1px solid var(--m3-outline);
 }
 /* No gap between the header and the first row (density.css sets one at (0,4,0); `div` out-ranks it whatever the
    stylesheet order), or every vertical line breaks there. */
@@ -3096,10 +3114,33 @@
   border-bottom: none;
   cursor: default;
 }
+/* In a sheet the group row is part of the grid: 20 px, 11px titles on the lightest fill. */
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-headers-sticky .hot-table thead tr.hot-col-group-row > th {
+  height: 20px;
+  padding: 0 7px;
+  background: var(--m3-surface-container-low);
+  font-size: 11px;
+  line-height: 1;
+}
 .hot-col-group-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The selection bar above the table (uiConfig.bulkBarPlacement: 'above'): the standard light bar, 30 px like a sheet
+   row, 5px above the table; 'Deselect' closes the row on the right. */
+.hot-appearance-v2.hot-container .hot-bulk-bar[data-placement="above"] {
+  height: 30px;
+  margin: 0 0 5px;
+  padding: 0 10px;
+  gap: 6px;
+}
+.hot-appearance-v2.hot-container[data-has-toolbar="true"] .hot-bulk-bar[data-placement="above"] {
+  margin: 0 16px 5px;
+}
+.hot-appearance-v2 .hot-bulk-bar[data-placement="above"] .hot-bulk-bar-deselect {
+  margin-left: auto;
 }
 
 /* The ⋮⋮ row handle (uiConfig.onRowMove), beside the checkbox in the leading column. */

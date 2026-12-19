@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { render, fireEvent, act } from '@testing-library/react'
+import { render, fireEvent, act, screen } from '@testing-library/react'
 import { I18nProvider } from '@open-mercato/shared/lib/i18n/context'
 import DynamicTable from '../DynamicTable'
 import type { ColumnDef, ColumnGroup } from '../types/index'
@@ -89,6 +89,100 @@ describe('uiConfig.cellGrid', () => {
       if (rule.includes('data-drop-edge') || rule.includes('data-row-moving') || rule.includes('data-row-move')) continue
       expect(rule).toContain('[data-cell-grid="true"]')
     }
+  })
+})
+
+describe('uiConfig.cellGrid — row height', () => {
+  const rowHeight = () => bodyRow(0).style.height
+  it('a sheet has 30 px rows whatever the density; any other table keeps the density row (34 px dense)', () => {
+    const { unmount } = render(harness({ uiConfig: { cellGrid: true } }))
+    expect(rowHeight()).toBe('30px')
+    expect(bodyRow(1).style.transform).toBe('translateY(30px)')
+    unmount()
+    render(harness({ uiConfig: { densityLevel: 'comfortable', cellGrid: true } }))
+    expect(rowHeight()).toBe('30px')
+  })
+
+  it('without cellGrid the row follows the density', () => {
+    const { unmount } = render(harness())
+    expect(rowHeight()).toBe('34px')
+    unmount()
+    render(harness({ uiConfig: { densityLevel: 'comfortable' } }))
+    expect(rowHeight()).toBe('48px')
+  })
+})
+
+describe('uiConfig.bulkBarPlacement and bulk action menus', () => {
+  const bar = () => screen.queryByRole('toolbar', { name: /bulk actions/i })
+  const tick = (i: number) => fireEvent.click(bodyRow(i).querySelector('input.hot-row-select')!)
+
+  it("default: the bar sits over the header row, with its leading checkbox and '1 selected'", () => {
+    render(harness({ rowSelection: true, uiConfig: { bulkActions: [{ id: 'dup', label: 'Duplikuj', onClick: jest.fn() }] } }))
+    tick(0)
+    expect(bar()!.closest('.hot-bulk-bar-wrap')!.classList.contains('hot-bulk-bar-over-header')).toBe(true)
+    expect(bar()!.querySelector('.hot-bulk-bar-checkbox')).not.toBeNull()
+    expect(bar()!.textContent).toContain('1 selected')
+    expect(bar()!.getAttribute('data-placement')).toBeNull()
+  })
+
+  it("'above': a band above the table, 'Selected: N', the actions, 'Deselect' at the end", () => {
+    const onClick = jest.fn()
+    render(harness({ rowSelection: true, uiConfig: { bulkBarPlacement: 'above', bulkActions: [{ id: 'dup', label: 'Duplikuj', onClick }] } }))
+    tick(0)
+    tick(2)
+    const b = bar()!
+    expect(b.getAttribute('data-placement')).toBe('above')
+    expect(b.closest('.hot-bulk-bar-wrap')!.classList.contains('hot-bulk-bar-over-header')).toBe(false)
+    // The band comes before the grid, not inside its header.
+    expect(b.closest('.hot-virtual-container')).toBeNull()
+    expect(b.querySelector('.hot-bulk-bar-checkbox')).toBeNull()
+    expect(b.querySelector('.hot-bulk-bar-count')!.textContent).toBe('Selected: 2')
+    const buttons = Array.from(b.querySelectorAll('button')).map((x) => x.textContent)
+    expect(buttons).toEqual(['Duplikuj', 'Deselect'])
+    fireEvent.click(screen.getByRole('button', { name: 'Duplikuj' }))
+    expect(onClick).toHaveBeenCalledWith(['a', 'c'])
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect' }))
+    expect(bodyRow(0).querySelector<HTMLInputElement>('input.hot-row-select')!.checked).toBe(false)
+    expect(bodyRow(2).querySelector<HTMLInputElement>('input.hot-row-select')!.checked).toBe(false)
+  })
+
+  it('a bulk action with a menu opens its items; an item runs with the selected ids and closes the menu', () => {
+    const msc = jest.fn()
+    const maersk = jest.fn()
+    render(
+      harness({
+        rowSelection: true,
+        uiConfig: {
+          bulkBarPlacement: 'above',
+          bulkActions: [
+            {
+              id: 'carrier',
+              label: 'Zmień armatora',
+              menu: [
+                { id: 'a1', label: 'Armator 1', onClick: msc },
+                { id: 'a2', label: 'Armator 2', onClick: maersk, disabled: () => true },
+              ],
+            },
+          ],
+        },
+      }),
+    )
+    tick(1)
+    const trigger = screen.getByRole('button', { name: 'Zmień armatora' })
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu')
+    expect(screen.queryByRole('menuitem', { name: 'Armator 1' })).toBeNull()
+    fireEvent.click(trigger)
+    expect(screen.getByRole('menuitem', { name: 'Armator 2' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Armator 1' }))
+    expect(msc).toHaveBeenCalledWith(['b'])
+    expect(maersk).not.toHaveBeenCalled()
+    expect(screen.queryByRole('menuitem', { name: 'Armator 1' })).toBeNull()
+  })
+
+  it('a menu with no items shows its button disabled', () => {
+    render(harness({ rowSelection: true, uiConfig: { bulkActions: [{ id: 'basis', label: 'Zmień przelicznik', menu: [] }] } }))
+    tick(0)
+    expect(screen.getByRole('button', { name: 'Zmień przelicznik' })).toBeDisabled()
   })
 })
 

@@ -50,7 +50,7 @@ import { useDensityPreference } from './hooks/useDensityPreference';
 import { useOwnBaseView } from './hooks/useOwnBaseView';
 import { useRowReorder, dropEdgeFor } from './hooks/useRowReorder';
 import { ViewChangedButton } from './components/ViewChangedButton';
-import { DENSITY_ATTRIBUTE, resolveDensityRowHeight } from './types/density';
+import { DENSITY_ATTRIBUTE, resolveDensityRowHeight, SHEET_ROW_HEIGHT } from './types/density';
 import { DensityControl } from './components/DensityControl';
 import { ToolbarOverflow } from './components/ToolbarOverflow';
 import { TableDisplayContext, useTableDisplayHost } from './components/TableDisplayContext';
@@ -755,6 +755,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     plainHeaders = false,
     columnGroups,
     onRowMove,
+    bulkBarPlacement = 'header',
     bulkActions,
     hideExportButton = false,
     exportFileName,
@@ -1613,7 +1614,8 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   // what kept every list page at Medium however the design said otherwise.
   // Row height is the single number CSS cannot own: rows are absolutely
   // positioned by the virtualizer, so JS has to know it.
-  const dataRowHeight = resolveDensityRowHeight(densityLevel);
+  // 0.14.58 — a sheet (`cellGrid`) has spreadsheet rows whatever the person's density (GEPARD-1129 mockup: 30 px).
+  const dataRowHeight = cellGrid ? SHEET_ROW_HEIGHT : resolveDensityRowHeight(densityLevel);
 
   // Row selection (v2 checkbox column for bulk / grouped actions).
   // Selection identity must be unique per visual row — fall back to
@@ -4389,7 +4391,8 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   }, [isContentHeight, isPaneCapped, isFullscreen, tableRef])
 
   const hasBulkBar = selectable && (!!onBulkDelete || (bulkActions?.length ?? 0) > 0)
-  const bulkBarOverHeader = !usingCustomBody && colHeaders
+  // 0.14.58 — `bulkBarPlacement: 'above'` keeps the column headers and puts the bar in the band above the table.
+  const bulkBarOverHeader = !usingCustomBody && colHeaders && bulkBarPlacement !== 'above'
   const bulkBarOpen = selectedRowIds.size >= 1
   if (bulkBarOpen) bulkBarCountRef.current = selectedRowIds.size
   // Over the header row the bar is exactly as tall as that row, read before the paint that shows it.
@@ -4415,6 +4418,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
           onClear={clearSelection}
           actions={bulkActions}
           selectedIds={Array.from(selectedRowIds)}
+          placement={bulkBarPlacement === 'above' && !overHeader ? 'above' : undefined}
         />
       </div>
     </div>
