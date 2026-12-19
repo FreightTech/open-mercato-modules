@@ -6,7 +6,7 @@ import { useCellStore, useRowRangeState } from '../hooks/index';
 import { ColumnDef } from '../types/index';
 import { AnnotationMap } from '../hooks/useAnnotations';
 import Cell from './Cell';
-import RowHeaderCell from './RowHeaderCell';
+import RowHeaderCell, { type RowMoveHandleProps } from './RowHeaderCell';
 import { computeColorAdjacency, NO_COLOR_ADJACENCY } from '../utils/colorAdjacency';
 import type { CompiledConditionalFormats } from '../utils/conditionalFormat';
 import type { ColumnWindow } from '../utils/columnWindow';
@@ -79,6 +79,12 @@ export interface VirtualRowProps {
    * every pointer hit-test in `handlers/index.ts`.
    */
   columnWindow?: ColumnWindow;
+  /** 0.14.58 (sheet mode) — the ⋮⋮ handle's handlers; omitted when rows cannot be moved. */
+  moveHandle?: RowMoveHandleProps;
+  /** 0.14.58 — this row is the one being dragged. */
+  isMoveSource?: boolean;
+  /** 0.14.58 — a dragged row would land on this edge of this row: the drop line. */
+  dropEdge?: 'top' | 'bottom';
 }
 
 const VirtualRow: React.FC<VirtualRowProps> = memo(
@@ -114,6 +120,9 @@ const VirtualRow: React.FC<VirtualRowProps> = memo(
     onToggleRowSelect,
     compiledFormats,
     columnWindow,
+    moveHandle,
+    isMoveSource,
+    dropEdge,
   }) => {
     const t = useT();
     const rowActionsLabel = t('dynamicTable.rowActions', 'Row actions');
@@ -221,6 +230,8 @@ const VirtualRow: React.FC<VirtualRowProps> = memo(
         data-row-even={rowIndex % 2 === 1 ? 'true' : undefined}
         data-row-highlighted={isHighlighted ? 'true' : undefined}
         data-row-checked={isRowSelected ? 'true' : undefined}
+        data-row-moving={isMoveSource ? 'true' : undefined}
+        data-drop-edge={dropEdge}
         style={{
           display: 'flex',
           position: 'absolute',
@@ -243,6 +254,7 @@ const VirtualRow: React.FC<VirtualRowProps> = memo(
             selectable={selectable && !isNewRow}
             selected={isRowSelected}
             onToggleSelect={() => selectionId != null && onToggleRowSelect?.(String(selectionId))}
+            moveHandle={moveHandle}
           />
         )}
 

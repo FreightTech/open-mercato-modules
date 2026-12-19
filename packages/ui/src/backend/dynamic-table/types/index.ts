@@ -640,6 +640,13 @@ export interface SearchBarRenderContext {
   setFilters: (filters: FilterRow[]) => void;
 }
 
+/** A group title over neighbouring columns (`TableUIConfig.columnGroups`, sheet mode). */
+export interface ColumnGroup {
+  label: string;
+  /** `ColumnDef.data` keys of the columns under this title. */
+  columns: string[];
+}
+
 export interface TableUIConfig {
   /** Hide the entire toolbar (header with title, search, buttons) */
   hideToolbar?: boolean;
@@ -829,6 +836,32 @@ export interface TableUIConfig {
    * @default false
    */
   borderless?: boolean;
+  /**
+   * 0.14.58 (GEPARD-1129, sheet mode) — draw the grid like a spreadsheet: a 1px line around every body cell, header
+   * cell and the checkbox column, no gap or rounded ends between rows, and an empty cell stays blank instead of
+   * showing '—'. Numbers to the right stay a column choice (`ColumnDef.align: 'right'`).
+   * @default false
+   */
+  cellGrid?: boolean;
+  /**
+   * 0.14.58 (GEPARD-1129, sheet mode) — a header cell shows its title only: no sort button or arrow, no funnel, no ⋮,
+   * no column menu on double-click and no moving columns by dragging the header. Resizing a column stays.
+   * @default false
+   */
+  plainHeaders?: boolean;
+  /**
+   * 0.14.58 (GEPARD-1129, sheet mode) — a row of group titles above the column headers ('za kontener' over 20DC and
+   * 40HC). `columns` are `ColumnDef.data` keys; one cell spans each run of neighbouring columns of a group, and a
+   * column in no group gets an empty cell. Omit (or pass an empty list) for no group row.
+   */
+  columnGroups?: ColumnGroup[];
+  /**
+   * 0.14.58 (GEPARD-1129, sheet mode) — rows can be moved: a ⋮⋮ handle in the leading column (next to the checkbox,
+   * which turns the column on even without selection). Drag it to another row, or focus it and press ↑ / ↓ to move
+   * the row by one. Both indices are positions in `data` as passed; `toIndex` is where the row ends up once moved.
+   * The host reorders its own data — the table does not. Not offered while rows are grouped.
+   */
+  onRowMove?: (fromIndex: number, toIndex: number) => void;
   /**
    * Batch actions for the grouped-actions (bulk) bar shown while rows are
    * selected. The bar exists only when the table defines an action — these or

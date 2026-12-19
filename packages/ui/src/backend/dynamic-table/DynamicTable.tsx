@@ -48,6 +48,7 @@ import { columnOpensOnClick } from './utils/pickerColumn';
 import { isCellReadOnly, isColumnReadOnly } from './utils/readOnly';
 import { useDensityPreference } from './hooks/useDensityPreference';
 import { useOwnBaseView } from './hooks/useOwnBaseView';
+import { useRowReorder, dropEdgeFor } from './hooks/useRowReorder';
 import { ViewChangedButton } from './components/ViewChangedButton';
 import { DENSITY_ATTRIBUTE, resolveDensityRowHeight } from './types/density';
 import { DensityControl } from './components/DensityControl';
@@ -750,6 +751,10 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     rowHoverStyle = 'default',
     disableBuiltinColumnMenu = false,
     borderless = false,
+    cellGrid = false,
+    plainHeaders = false,
+    columnGroups,
+    onRowMove,
     bulkActions,
     hideExportButton = false,
     exportFileName,
@@ -769,7 +774,8 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   // is on; every `rowHeaders` use below means "the checkbox column is shown".
   const selectable =
     rowSelection ?? (rowHeadersProp && (!!onSelectionChange || (bulkActions?.length ?? 0) > 0));
-  const rowHeaders = selectable;
+  // 0.14.58 — a table whose rows can be moved needs the leading column for the ⋮⋮ handle, selection or not.
+  const rowHeaders = selectable || typeof onRowMove === 'function';
 
   // -------------------- DENSITY (PER-USER) --------------------
   // One attribute on the container flips a block of CSS custom properties
@@ -1368,6 +1374,15 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     startCollapsed: groupsStartCollapsed,
   });
   const isGrouped = groupingResult.visualRows !== null;
+
+  // 0.14.58 (sheet mode) — the ⋮⋮ row handle. Off while grouped: there a data index is not a position on screen.
+  const { drag: rowDrag, moveHandle: rowMoveHandle } = useRowReorder({
+    onRowMove,
+    rowCount: data.length,
+    enabled: !isGrouped,
+    gridRef: tableRef,
+    label: t('dynamicTable.rowMove.handle', 'Move row'),
+  });
 
   /**
    * Is an alternative body renderer drawing the rows right now?
@@ -4517,6 +4532,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       data-density={density || undefined}
       {...densityAttribute}
       data-striped={effectiveStriped ? 'true' : undefined}
+      // 0.14.58 (sheet mode) — spreadsheet grid lines, blank empties; the row drag in progress.
+      data-cell-grid={cellGrid ? 'true' : undefined}
+      data-row-dragging={rowDrag ? 'true' : undefined}
       // What the container holds, as attributes — NOT discovered by CSS
       // `:has(.hot-toolbar)` / `:has(.hot-card)`. A container-level `:has()`
       // with a descendant argument makes every DOM insertion inside the grid
@@ -4885,8 +4903,11 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                 onDoubleClick={handleColumnHeaderDoubleClick}
                 onMouseDown={(e) => handleColumnHeaderMouseDown(e, dragHandlers.handleDragStart)}
                 onMouseMove={handleMouseMove}
-                modernLayout={!disableBuiltinColumnMenu}
-                minimalColumnMenu={disableBuiltinColumnMenu}
+                /* 0.14.58 — plain headers: the title only, so neither header layout's controls are drawn. */
+                plain={plainHeaders}
+                columnGroups={columnGroups}
+                modernLayout={!disableBuiltinColumnMenu && !plainHeaders}
+                minimalColumnMenu={disableBuiltinColumnMenu && !plainHeaders}
                 onSortAsc={handleModernSortAsc}
                 onSortDesc={handleModernSortDesc}
                 onSortClear={handleModernSortClear}
@@ -4907,7 +4928,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                 /* A16 — reorder from the header itself, not only from the
                    Configure View drawer. Per-user, like every other view
                    preference. */
-                onColumnReorder={handleColumnReorder}
+                onColumnReorder={plainHeaders ? undefined : handleColumnReorder}
                 onColumnMove={handleColumnMove}
                 frozenColumns={frozenColumns}
                 lastFrozenColumnKey={lastFrozenColumnKey}
@@ -5063,6 +5084,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                       onToggleRowSelect={handleToggleRowSelect}
                       compiledFormats={compiledFormats}
                       columnWindow={columnVirtualizer}
+                      moveHandle={rowMoveHandle}
+                      isMoveSource={rowDrag?.from === virtualItem.index}
+                      dropEdge={dropEdgeFor(rowDrag, virtualItem.index, data.length)}
                     />
                   );
                 })}

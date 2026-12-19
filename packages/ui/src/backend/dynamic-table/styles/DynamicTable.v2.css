@@ -3020,3 +3020,129 @@
 .hot-appearance-v2.hot-container .hot-table th.hot-col-header.hot-header-end-slot {
   background-color: var(--m3-surface-container-lowest);
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   0.14.58 — SHEET MODE (GEPARD-1129: the sea-freight offer is a sheet like Excel)
+
+   Every rule below is keyed on an opt-in: `data-cell-grid` (uiConfig.cellGrid), the group row
+   (uiConfig.columnGroups) or the ⋮⋮ handle (uiConfig.onRowMove). A table that sets none of them renders exactly as
+   before. The selectors carry the container attribute plus the full class chain so they out-rank the v2 row-gap
+   borders (v2 base + density.css) without `!important`.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Grid lines: one 1px line right of and under every body cell, a left edge on the first column; no row gap, no
+   rule on the row itself (the cells draw it). */
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr {
+  border-bottom: none;
+}
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr > td.hot-cell,
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr > td.hot-row-header,
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr > td.hot-actions-cell {
+  border-top-width: 0;
+  border-bottom: 1px solid var(--m3-outline-variant);
+  border-right: 1px solid var(--m3-outline-variant);
+  border-radius: 0;
+}
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr > td:first-child {
+  border-left: 1px solid var(--m3-outline-variant);
+}
+
+/* Header: the same lines, a top edge on the first header row, the last cell closes the frame. */
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-headers-sticky .hot-table thead tr > th {
+  border-right: 1px solid var(--m3-outline-variant);
+  border-bottom: 1px solid var(--m3-outline-variant);
+  border-radius: 0;
+}
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-headers-sticky .hot-table thead tr:first-child > th {
+  border-top: 1px solid var(--m3-outline-variant);
+}
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-headers-sticky .hot-table thead tr > th:first-child {
+  border-left: 1px solid var(--m3-outline-variant);
+}
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-headers-sticky .hot-table thead tr > th:last-child {
+  border-right: 1px solid var(--m3-outline-variant);
+}
+/* No gap between the header and the first row (density.css sets one at (0,4,0); `div` out-ranks it whatever the
+   stylesheet order), or every vertical line breaks there. */
+.hot-appearance-v2.hot-container[data-cell-grid="true"] div.hot-headers-sticky {
+  padding-bottom: 0;
+}
+
+/* An empty cell is blank, as in a spreadsheet — not the v2 '—'. */
+.hot-appearance-v2[data-cell-grid="true"] .hot-cell > .cell-content:empty::after {
+  content: none;
+}
+
+/* Group titles over neighbouring columns (uiConfig.columnGroups): small, muted, centred over their run. */
+.hot-appearance-v2.hot-container .hot-table th.hot-col-group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border: none;
+  background: var(--m3-surface-container-lowest);
+  color: var(--m3-on-surface-variant);
+  font-weight: 400;
+  font-size: var(--text-body-regular-xs, 0.75rem);
+  line-height: var(--text-body-regular-xs--line-height, 1rem);
+  cursor: default;
+}
+.hot-appearance-v2.hot-container .hot-table th.hot-col-group[data-col-group="true"] {
+  border-bottom: 1px solid var(--m3-outline-variant);
+}
+.hot-appearance-v2.hot-container .hot-table tr.hot-col-group-row > th.hot-row-header {
+  height: auto;
+  padding: 0;
+  border-bottom: none;
+  cursor: default;
+}
+.hot-col-group-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The ⋮⋮ row handle (uiConfig.onRowMove), beside the checkbox in the leading column. */
+.hot-appearance-v2 td.hot-row-header[data-row-move="true"] {
+  gap: 4px;
+}
+.hot-row-move {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--m3-on-surface-variant);
+  font-size: 11px;
+  letter-spacing: -2px;
+  line-height: 1;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.hot-row-move:hover {
+  color: var(--m3-on-surface);
+  background: var(--m3-surface-container-high);
+}
+.hot-row-move:focus-visible {
+  outline: 2px solid var(--m3-focus-ring-color);
+  outline-offset: 0;
+}
+.hot-appearance-v2[data-row-dragging="true"],
+.hot-appearance-v2[data-row-dragging="true"] * {
+  cursor: grabbing !important;
+}
+.hot-appearance-v2 .hot-virtual-container .hot-table tbody tr[data-row-moving="true"] > td {
+  opacity: 0.5;
+}
+/* The drop line: 2px in the selection colour on the edge the row lands at. Inset shadows, so no row moves. */
+.hot-appearance-v2 .hot-virtual-container .hot-table tbody tr[data-drop-edge="top"] > td {
+  box-shadow: inset 0 2px 0 var(--m3-accent);
+}
+.hot-appearance-v2 .hot-virtual-container .hot-table tbody tr[data-drop-edge="bottom"] > td {
+  box-shadow: inset 0 -2px 0 var(--m3-accent);
+}

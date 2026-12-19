@@ -3,7 +3,7 @@ import { Filter, MoreVertical } from 'lucide-react';
 import { useT } from '@open-mercato/shared/lib/i18n/context';
 import { useCellStore, useSelection } from '../hooks/index';
 import { useFieldSuggestionLoader } from '../hooks/useSuggestionFetch';
-import { ColumnDef, SortState, ContextMenuAction, FilterRow, LoadFilterSuggestions } from '../types/index';
+import { ColumnDef, ColumnGroup, SortState, ContextMenuAction, FilterRow, LoadFilterSuggestions } from '../types/index';
 import {
   getOperatorsForType,
   needsRangeValues,
@@ -128,6 +128,59 @@ export interface ColumnHeadersProps {
    * the columns visibly misalign. Omit for the unvirtualized render.
    */
   columnWindow?: ColumnWindow;
+  /**
+   * 0.14.58 (`uiConfig.plainHeaders`) — the title only: no sort button or arrow and no column menu on double-click.
+   * The parent turns off the rest: neither header layout (so no funnel and no ⋮) and no `onColumnReorder`.
+   */
+  plain?: boolean;
+  /** 0.14.58 (`uiConfig.columnGroups`) — a row of group titles above the headers. */
+  columnGroups?: ColumnGroup[];
+}
+
+/** One cell of the group row: a run of neighbouring columns of one group, a column in no group, or a spacer. */
+export type ColumnGroupCell =
+  | { type: 'group'; label: string; from: number; to: number }
+  | { type: 'none'; from: number; to: number }
+  | { type: 'spacer'; key: string; width: number };
+
+/**
+ * 0.14.58 — the group row's cells, left to right. `order` is what the header row mounts: every column index, or the
+ * column window's segments (a spacer breaks a run, so the group row lines up with the header under virtualisation).
+ * A pinned column is a cell of its own: it scrolls differently from its neighbours. A column in two groups belongs
+ * to the first.
+ */
+export function columnGroupCells(
+  columns: ColumnDef[],
+  groups: ColumnGroup[],
+  order: Array<{ type: 'column'; index: number } | { type: 'spacer'; key: string; width: number }>,
+  isPinned: (index: number) => boolean,
+): ColumnGroupCell[] {
+  const groupOf = new Map<string, number>();
+  groups.forEach((g, gi) => g.columns.forEach((key) => { if (!groupOf.has(key)) groupOf.set(key, gi); }));
+  const cells: ColumnGroupCell[] = [];
+  let i = 0;
+  while (i < order.length) {
+    const item = order[i];
+    if (item.type === 'spacer') {
+      cells.push(item);
+      i += 1;
+      continue;
+    }
+    const g = groupOf.get(columns[item.index]?.data);
+    let last = item.index;
+    let j = i + 1;
+    if (g !== undefined && !isPinned(item.index)) {
+      while (j < order.length) {
+        const next = order[j];
+        if (next.type !== 'column' || isPinned(next.index) || groupOf.get(columns[next.index]?.data) !== g) break;
+        last = next.index;
+        j += 1;
+      }
+    }
+    cells.push(g !== undefined ? { type: 'group', label: groups[g].label, from: item.index, to: last } : { type: 'none', from: item.index, to: last });
+    i = j;
+  }
+  return cells;
 }
 
 interface HeaderMenuState {
@@ -208,6 +261,8 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
     someSelected,
     onToggleSelectAll,
     columnWindow,
+    plain = false,
+    columnGroups,
   }) => {
     const t = useT();
     const store = useCellStore();
@@ -587,7 +642,7 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
         <th
           key={col.data}
           className={`hot-col-header ${modernLayout ? 'hot-col-header-modern' : ''}`}
-          onDoubleClick={modernLayout ? (e) => handleHeaderClick(e, colIndex) : (e) => onDoubleClick(e, colIndex)}
+          onDoubleClick={plain ? undefined : modernLayout ? (e) => handleHeaderClick(e, colIndex) : (e) => onDoubleClick(e, colIndex)}
           onMouseDown={onColumnReorder ? (e) => beginReorder(e, colIndex) : undefined}
           style={headerStyle}
           data-col={colIndex}
@@ -644,7 +699,7 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
               {col.title || col.data}
             </span>
             {/* Classic layout: sort button. Modern layout (and a narrow minimal-menu column): sort indicator only */}
-            {!modernLayout && !minimalNarrow ? (
+            {plain ? null : !modernLayout && !minimalNarrow ? (
               <button
                 className="hot-col-sort-btn"
                 tabIndex={-1}
@@ -759,6 +814,67 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
       );
     };
 
+    // 0.14.58 (`uiConfig.columnGroups`) — the group titles' row. Same leading / trailing cells as the header row, so
+    // every cell lines up with the columns under it.
+    const renderGroupRow = () => {
+      const order = columnWindow?.virtualized
+        ? columnWindow.segments.map((seg) =>
+            seg.type === 'spacer'
+              ? { type: 'spacer' as const, key: columnSpacerKey(seg.fromIndex, seg.toIndex), width: seg.width }
+              : { type: 'column' as const, index: seg.column.index })
+        : columns.map((_, index) => ({ type: 'column' as const, index }));
+      const cells = columnGroupCells(
+        columns,
+        columnGroups ?? [],
+        order,
+        (index) => leftOffsets[index] !== undefined || rightOffsets[index] !== undefined,
+      );
+      const fixed = (width: number): React.CSSProperties => ({ width, flexBasis: width, minWidth: width, flexShrink: 0, flexGrow: 0 });
+      return (
+        <tr className="hot-col-group-row" style={{ display: 'flex', width: `${totalWidth}px` }}>
+          {rowHeaders && (
+            <th className="hot-row-header hot-col-group-lead" aria-hidden="true" style={{ ...fixed(50), position: 'sticky', left: 0, zIndex: 4 }} />
+          )}
+          {cells.map((cell) => {
+            if (cell.type === 'spacer') {
+              return <th key={`g-${cell.key}`} className="hot-header-spacer" aria-hidden="true" style={columnSpacerStyle(cell.width)} />;
+            }
+            let width = 0;
+            for (let c = cell.from; c <= cell.to; c += 1) width += store.getColumnWidth(c);
+            const style: React.CSSProperties = { ...fixed(width), position: 'relative' };
+            if (leftOffsets[cell.from] !== undefined) {
+              style.position = 'sticky';
+              style.left = leftOffsets[cell.from];
+              style.zIndex = 3;
+            } else if (rightOffsets[cell.from] !== undefined) {
+              style.position = 'sticky';
+              style.right = rightOffsets[cell.from];
+              style.zIndex = 3;
+            }
+            return (
+              <th
+                key={`g-${columns[cell.from]?.data ?? cell.from}`}
+                className="hot-col-group"
+                colSpan={cell.to - cell.from + 1}
+                data-col-group={cell.type === 'group' ? 'true' : undefined}
+                style={style}
+              >
+                {cell.type === 'group' ? (
+                  <span className="hot-col-group-label" title={cell.label}>{cell.label}</span>
+                ) : null}
+              </th>
+            );
+          })}
+          {showActionsColumn && (
+            <th className="hot-col-group" aria-hidden="true" style={{ ...fixed(actionsColumnWidth), position: 'sticky', right: 0, zIndex: 3 }} />
+          )}
+          {!showActionsColumn && headerEndSlot && headerEndSlotWidth > 0 && (
+            <th className="hot-col-group" aria-hidden="true" style={{ ...fixed(headerEndSlotWidth), position: 'sticky', right: 0, zIndex: 3 }} />
+          )}
+        </tr>
+      );
+    };
+
     return (
       <div
         ref={headersElRef}
@@ -774,6 +890,7 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
       >
         <table className="hot-table" style={{ width: `${totalWidth}px` }}>
           <thead>
+            {columnGroups && columnGroups.length > 0 ? renderGroupRow() : null}
             <tr style={{ display: 'flex', width: `${totalWidth}px` }}>
               {rowHeaders && (
                 <th
