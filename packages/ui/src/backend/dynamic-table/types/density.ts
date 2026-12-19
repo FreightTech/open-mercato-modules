@@ -127,6 +127,12 @@ export const DENSITY_METRICS: Readonly<Record<DensityLevel, DensityMetrics>> = {
 }
 
 /**
+ * 0.14.58 (GEPARD-1129) — row height of a sheet-mode grid (`uiConfig.cellGrid`), whatever the person's density: a
+ * spreadsheet's rows, as in the offer sheet's mockup. The one exception to the 34 px rows of the visual language.
+ */
+export const SHEET_ROW_HEIGHT = 30
+
+/**
  * Narrow an untrusted value (localStorage, an API response, a URL param) to a
  * `DensityLevel`. Pure; no allocation.
  */

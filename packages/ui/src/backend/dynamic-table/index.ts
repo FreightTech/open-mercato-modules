@@ -254,6 +254,7 @@ export {
   isDensityLevel,
   resolveDensityAttribute,
   resolveDensityRowHeight,
+  SHEET_ROW_HEIGHT,
 } from './types/density';
 export type { DensityLevel, DensityMetrics } from './types/density';
 

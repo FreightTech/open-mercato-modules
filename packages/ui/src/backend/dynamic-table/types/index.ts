@@ -582,9 +582,25 @@ export interface BulkActionConfig {
   label: string;
   /** Optional leading icon (e.g. a lucide-react element). */
   icon?: React.ReactNode;
-  /** Invoked with the currently-selected row ids when the button is clicked. */
-  onClick: (selectedIds: string[]) => void | Promise<void>;
+  /**
+   * Invoked with the currently-selected row ids when the button is clicked. Optional only for an action with a
+   * `menu` (its items carry their own callbacks).
+   */
+  onClick?: (selectedIds: string[]) => void | Promise<void>;
   /** Optionally disable the action for the current selection. */
+  disabled?: (selectedIds: string[]) => boolean;
+  /**
+   * 0.14.58 (GEPARD-1129) — the action opens a small menu instead of running ('Zmień armatora ▾'): the button gets a
+   * ▾ and each item runs with the selected row ids. An empty list shows the button disabled.
+   */
+  menu?: BulkActionMenuItem[];
+}
+
+/** One item of a bulk action's menu (`BulkActionConfig.menu`). */
+export interface BulkActionMenuItem {
+  id: string;
+  label: string;
+  onClick: (selectedIds: string[]) => void | Promise<void>;
   disabled?: (selectedIds: string[]) => boolean;
 }
 
@@ -638,6 +654,13 @@ export interface SearchBarRenderContext {
   data: any[];
   filters: FilterRow[];
   setFilters: (filters: FilterRow[]) => void;
+}
+
+/** A group title over neighbouring columns (`TableUIConfig.columnGroups`, sheet mode). */
+export interface ColumnGroup {
+  label: string;
+  /** `ColumnDef.data` keys of the columns under this title. */
+  columns: string[];
 }
 
 export interface TableUIConfig {
@@ -829,6 +852,42 @@ export interface TableUIConfig {
    * @default false
    */
   borderless?: boolean;
+  /**
+   * 0.14.58 (GEPARD-1129, sheet mode) — draw the grid like a spreadsheet: a 1px line around every body cell, header
+   * cell and the checkbox column, no gap or rounded ends between rows, and an empty cell stays blank instead of
+   * showing '—'. Rows are `SHEET_ROW_HEIGHT` (30 px) whatever the person's density, the header row 30 px, the group
+   * row 20 px. Numbers to the right stay a column choice (`ColumnDef.align: 'right'`).
+   * @default false
+   */
+  cellGrid?: boolean;
+  /**
+   * 0.14.58 (GEPARD-1129, sheet mode) — a header cell shows its title only: no sort button or arrow, no funnel, no ⋮,
+   * no column menu on double-click and no moving columns by dragging the header. Resizing a column stays.
+   * @default false
+   */
+  plainHeaders?: boolean;
+  /**
+   * 0.14.58 (GEPARD-1129, sheet mode) — a row of group titles above the column headers ('za kontener' over 20DC and
+   * 40HC). `columns` are `ColumnDef.data` keys; one cell spans each run of neighbouring columns of a group, and a
+   * column in no group gets an empty cell. Omit (or pass an empty list) for no group row.
+   */
+  columnGroups?: ColumnGroup[];
+  /**
+   * 0.14.58 (GEPARD-1129, sheet mode) — rows can be moved: a ⋮⋮ handle in the leading column (next to the checkbox,
+   * which turns the column on even without selection). Drag it to another row, or focus it and press ↑ / ↓ to move
+   * the row by one. Both indices are positions in `data` as passed; `toIndex` is where the row ends up once moved.
+   * The host reorders its own data — the table does not. Not offered while rows are grouped.
+   */
+  onRowMove?: (fromIndex: number, toIndex: number) => void;
+  /**
+   * 0.14.58 (GEPARD-1129) — where the selection bar shows on a grid with column headers. `'header'` (default): over
+   * the header row, taking its place, so nothing moves. `'above'`: a band above the table, the column headers stay
+   * visible; the bar reads 'Selected: N' (`dynamicTable.bulk.selectedCount`) and ends with a 'Deselect' button
+   * instead of the leading checkbox. The band opens and closes with the selection, so the rows move down by its
+   * height.
+   * @default 'header'
+   */
+  bulkBarPlacement?: 'header' | 'above';
   /**
    * Batch actions for the grouped-actions (bulk) bar shown while rows are
    * selected. The bar exists only when the table defines an action — these or
