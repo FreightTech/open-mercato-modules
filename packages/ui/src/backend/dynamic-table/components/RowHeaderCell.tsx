@@ -1,4 +1,5 @@
 import React, { memo } from 'react';
+import { useRowHeaderWidth } from '../hooks/index';
 
 export interface RowHeaderCellProps {
   row: number;
@@ -29,6 +30,7 @@ export interface RowMoveHandleProps {
 
 const RowHeaderCell: React.FC<RowHeaderCellProps> = memo(
   ({ row, isNewRow, isInRowRange, rowRangeEdges, onCancel, onDoubleClick, selectable, selected, onToggleSelect, selectLabel = 'Select row', moveHandle }) => {
+    const rowHeaderWidth = useRowHeaderWidth();
     const handle = moveHandle && !isNewRow ? (
       <button
         type="button"
@@ -60,8 +62,8 @@ const RowHeaderCell: React.FC<RowHeaderCellProps> = memo(
         onMouseDown={selectable || handle ? (e) => e.stopPropagation() : undefined}
         data-row-move={handle ? 'true' : undefined}
         style={{
-          width: 50,
-          flexBasis: 50,
+          width: rowHeaderWidth,
+          flexBasis: rowHeaderWidth,
           flexShrink: 0,
           flexGrow: 0,
           position: 'sticky',

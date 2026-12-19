@@ -2,7 +2,7 @@ import React, { memo } from 'react';
 import type { VirtualItem } from '@tanstack/react-virtual';
 import { Sigma } from 'lucide-react';
 import { useT } from '@open-mercato/shared/lib/i18n/context';
-import { useCellStore } from '../hooks/index';
+import { useCellStore, useRowHeaderWidth } from '../hooks/index';
 import type { ColumnDef } from '../types/index';
 import type { AggregationRule, GroupSummaryVisualRow } from '../types/grouping';
 import { formatAggregate } from '../utils/formatAggregate';
@@ -48,6 +48,7 @@ const GroupSummaryRow: React.FC<GroupSummaryRowProps> = memo(({
   storeRevision: _storeRevision,
   columnWindow,
 }) => {
+  const rowHeaderWidth = useRowHeaderWidth();
   const store = useCellStore();
   const t = useT();
   const aggregatedFields = new Set(aggregations.map((a) => a.field));
@@ -135,7 +136,7 @@ const GroupSummaryRow: React.FC<GroupSummaryRowProps> = memo(({
       {rowHeaders && (
         <td
           className="hot-row-header hot-group-summary-rowheader"
-          style={{ width: 50, flexBasis: 50, flexShrink: 0, flexGrow: 0, position: 'sticky', left: 0, zIndex: 3 }}
+          style={{ width: rowHeaderWidth, flexBasis: rowHeaderWidth, flexShrink: 0, flexGrow: 0, position: 'sticky', left: 0, zIndex: 3 }}
         />
       )}
       {/* Zero-width "Σ Suma" label — overflows to the right over the (blank) lead

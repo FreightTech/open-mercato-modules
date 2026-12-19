@@ -1,4 +1,5 @@
 import React, { memo } from 'react';
+import { useRowHeaderWidth } from '../hooks/index';
 import type { VirtualItem } from '@tanstack/react-virtual';
 import type { GroupHeaderVisualRow } from '../types/grouping';
 import type { ColumnDef, GroupRowAction } from '../types/index';
@@ -58,6 +59,7 @@ const GroupHeaderRow: React.FC<GroupHeaderRowProps> = memo(({
   actions,
   minimal,
 }) => {
+  const rowHeaderWidth = useRowHeaderWidth();
   const t = useT();
   const fieldLabel = columns.find(c => c.data === visualRow.field)?.title || visualRow.field;
 
@@ -84,8 +86,8 @@ const GroupHeaderRow: React.FC<GroupHeaderRowProps> = memo(({
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
           style={{
-            width: 50,
-            flexBasis: 50,
+            width: rowHeaderWidth,
+            flexBasis: rowHeaderWidth,
             flexShrink: 0,
             flexGrow: 0,
             position: 'sticky',
@@ -112,7 +114,7 @@ const GroupHeaderRow: React.FC<GroupHeaderRowProps> = memo(({
          cell (itself sticky at left:0) when present so it doesn't slide under it. */}
       <td
         className="hot-group-header-label-cell"
-        style={{ position: 'sticky', left: selectable ? 50 : 0, zIndex: 2 }}
+        style={{ position: 'sticky', left: selectable ? rowHeaderWidth : 0, zIndex: 2 }}
         onClick={() => onToggle(visualRow.groupKey)}
       >
         <div
@@ -169,7 +171,7 @@ const GroupHeaderRow: React.FC<GroupHeaderRowProps> = memo(({
          when the select cell is present. */}
       <td
         className="hot-group-header-cell"
-        style={{ width: `${totalWidth - (selectable ? 50 : 0)}px` }}
+        style={{ width: `${totalWidth - (selectable ? rowHeaderWidth : 0)}px` }}
         onClick={() => onToggle(visualRow.groupKey)}
       />
     </tr>

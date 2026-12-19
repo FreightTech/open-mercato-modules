@@ -22,6 +22,7 @@ import {
   CellStoreContext,
   useStickyOffsets,
   ROW_HEADER_WIDTH,
+  RowHeaderWidthContext,
   useKeyboardNavigation,
   useCopyHandler,
   useRowActionShortcuts,
@@ -777,6 +778,10 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     rowSelection ?? (rowHeadersProp && (!!onSelectionChange || (bulkActions?.length ?? 0) > 0));
   // 0.14.58 — a table whose rows can be moved needs the leading column for the ⋮⋮ handle, selection or not.
   const rowHeaders = selectable || typeof onRowMove === 'function';
+  // GEPARD-1129 — the leading column's width for this table (`uiConfig.rowHeaderWidth`); default 50, unchanged.
+  const rowHeaderWidth = typeof uiConfig.rowHeaderWidth === 'number' && uiConfig.rowHeaderWidth >= 24 && uiConfig.rowHeaderWidth <= 120
+    ? Math.round(uiConfig.rowHeaderWidth)
+    : ROW_HEADER_WIDTH;
 
   // -------------------- DENSITY (PER-USER) --------------------
   // One attribute on the container flips a block of CSS custom properties
@@ -1430,7 +1435,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   // -------------------- COMPUTED VALUES --------------------
-  const { leftOffsets, rightOffsets } = useStickyOffsets(cols, store, rowHeaders);
+  const { leftOffsets, rightOffsets } = useStickyOffsets(cols, store, rowHeaders, rowHeaderWidth);
 
   // Only reserve the Actions column when it actually has something to render:
   // row actions (the kebab), a custom actions renderer, or an in-progress new
@@ -1574,14 +1579,14 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   const totalWidth = useMemo(() => {
     return (
       cols.reduce((sum, _, idx) => sum + store.getColumnWidth(idx), 0) +
-      (rowHeaders ? ROW_HEADER_WIDTH : 0) +
+      (rowHeaders ? rowHeaderWidth : 0) +
       (showActionsColumn ? actionsColumnWidth : 0) +
       headerSlotWidth
     );
-  }, [cols, store, rowHeaders, actionsColumnWidth, showActionsColumn, storeRevision, headerSlotWidth]);
+  }, [cols, store, rowHeaders, rowHeaderWidth, actionsColumnWidth, showActionsColumn, storeRevision, headerSlotWidth]);
 
   /** Row furniture that sits outside the column widths. */
-  const furnitureWidth = (rowHeaders ? ROW_HEADER_WIDTH : 0) + (showActionsColumn ? actionsColumnWidth : 0) + headerSlotWidth;
+  const furnitureWidth = (rowHeaders ? rowHeaderWidth : 0) + (showActionsColumn ? actionsColumnWidth : 0) + headerSlotWidth;
 
   // Stable width getter for the pinned totals row, so its `memo` survives a
   // render that changed nothing it cares about. Widths only move when the store
@@ -2443,7 +2448,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   const effectiveLeftOffsets = useMemo(() => {
     if (frozenColumns.size === 0) return leftOffsets;
     const offsets = [...leftOffsets];
-    let cumulativeOffset = rowHeaders ? ROW_HEADER_WIDTH : 0;
+    let cumulativeOffset = rowHeaders ? rowHeaderWidth : 0;
     // Check existing sticky-left columns first
     for (let i = 0; i < cols.length; i++) {
       if (cols[i].sticky === 'left') {
@@ -2458,7 +2463,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       }
     }
     return offsets;
-  }, [frozenColumns, leftOffsets, cols, store, rowHeaders, storeRevision]);
+  }, [frozenColumns, leftOffsets, cols, store, rowHeaders, rowHeaderWidth, storeRevision]);
 
   // Data key of the RIGHTMOST pinned (sticky-left or frozen) column — its right
   // edge is the boundary the scrolling body slides under, so it carries the
@@ -2509,7 +2514,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     // The same gutter width `totalWidth` and the painted row header use. When
     // this disagreed (32 vs 50) scrollToColumn revealed a column 18px short of
     // the right edge.
-    leadingWidth: rowHeaders ? ROW_HEADER_WIDTH : 0,
+    leadingWidth: rowHeaders ? rowHeaderWidth : 0,
     trailingWidth: showActionsColumn ? actionsColumnWidth : 0,
     widthRevision: storeRevision,
     getColumnKey: getColumnKeyByIndex,
@@ -5306,6 +5311,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       // must not pick up the pane's display settings.
       <TableDisplayContext.Provider value={null}>
       <TableDateFormatContext.Provider value={dateFormat}>
+      <RowHeaderWidthContext.Provider value={rowHeaderWidth}>
       <CellStoreContext.Provider value={store}>
         {isFullscreen ? (
           <FullscreenOverlay
@@ -5319,6 +5325,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
           tableContent
         )}
       </CellStoreContext.Provider>
+      </RowHeaderWidthContext.Provider>
       </TableDateFormatContext.Provider>
       </TableDisplayContext.Provider>
   );

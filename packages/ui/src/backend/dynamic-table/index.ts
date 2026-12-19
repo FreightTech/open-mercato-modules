@@ -191,6 +191,7 @@ export {
   useCopyHandler,
   useStickyOffsets,
   computeStickyOffsets,
+  useRowHeaderWidth,
   useFilterSuggestions,
   useRowActionShortcuts,
 } from './hooks/index';

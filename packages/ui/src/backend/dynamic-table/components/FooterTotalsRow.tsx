@@ -1,4 +1,5 @@
 import React, { memo } from 'react';
+import { useRowHeaderWidth } from '../hooks/index';
 import { Sigma } from 'lucide-react';
 import { useT } from '@open-mercato/shared/lib/i18n/context';
 import type { ColumnDef } from '../types/index';
@@ -86,6 +87,7 @@ const FooterTotalsRow: React.FC<FooterTotalsRowProps> = memo(({
   locale,
   columnWindow,
 }) => {
+  const rowHeaderWidth = useRowHeaderWidth();
   const t = useT();
 
   const scope: AggregateScope = result ? result.scope : 'page';
@@ -244,7 +246,7 @@ const FooterTotalsRow: React.FC<FooterTotalsRowProps> = memo(({
         {rowHeaders && (
           <div
             className="hot-row-header hot-footer-totals-rowheader"
-            style={{ width: 50, flexBasis: 50, flexShrink: 0, flexGrow: 0, position: 'sticky', left: 0, zIndex: 3 }}
+            style={{ width: rowHeaderWidth, flexBasis: rowHeaderWidth, flexShrink: 0, flexGrow: 0, position: 'sticky', left: 0, zIndex: 3 }}
           />
         )}
         {/* Zero-width label that overflows to the right over the leading blank
