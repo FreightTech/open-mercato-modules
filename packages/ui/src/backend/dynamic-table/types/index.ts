@@ -686,6 +686,11 @@ export interface TableUIConfig {
    */
   rememberLayout?: boolean;
   /**
+   * The leading checkbox / ⋮⋮ column's width in px for this table (GEPARD-1129: the sea offer sheet asks 44). Default
+   * 50 (`ROW_HEADER_WIDTH`), unchanged for every table that does not set it; 24–120, anything else is ignored.
+   */
+  rowHeaderWidth?: number;
+  /**
    * Offer a view switcher in the toolbar's icon cluster.
    *
    * Two or more entries render an M3 segmented button; fewer render nothing,

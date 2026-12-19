@@ -705,10 +705,20 @@ export function useCopyHandler(
  */
 export const ROW_HEADER_WIDTH = 50;
 
+/**
+ * GEPARD-1129 — the checkbox / ⋮⋮ column's width for one table (`uiConfig.rowHeaderWidth`, default
+ * `ROW_HEADER_WIDTH`): the grid provides it, every piece of its geometry reads it here, so they keep agreeing.
+ */
+export const RowHeaderWidthContext = React.createContext<number>(ROW_HEADER_WIDTH);
+export function useRowHeaderWidth(): number {
+  return React.useContext(RowHeaderWidthContext);
+}
+
 export function useStickyOffsets(
   columns: { sticky?: 'left' | 'right'; width?: number }[],
   store: CellStore,
-  rowHeaders: boolean
+  rowHeaders: boolean,
+  rowHeaderWidth: number = ROW_HEADER_WIDTH,
 ): StickyOffsets {
   // Widths live in the store, so a resize is observed through the store
   // revision rather than by recomputing on every render. Memoising matters:
@@ -717,10 +727,10 @@ export function useStickyOffsets(
   // before any handler prop gets a chance to (anchor Defect 5).
   const widthRevision = store.getStoreRevision();
   return useMemo(
-    () => computeStickyOffsets(columns, store, rowHeaders),
+    () => computeStickyOffsets(columns, store, rowHeaders, rowHeaderWidth),
     // `widthRevision` is the store-width dependency; it is read, not called.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [columns, store, rowHeaders, widthRevision],
+    [columns, store, rowHeaders, widthRevision, rowHeaderWidth],
   );
 }
 
@@ -740,11 +750,12 @@ export function computeStickyOffsets(
   columns: { sticky?: 'left' | 'right'; width?: number }[],
   store: CellStore,
   rowHeaders: boolean,
+  rowHeaderWidth: number = ROW_HEADER_WIDTH,
 ): StickyOffsets {
   const leftOffsets: (number | undefined)[] = [];
   const rightOffsets: (number | undefined)[] = [];
 
-  let leftOffset = rowHeaders ? ROW_HEADER_WIDTH : 0;
+  let leftOffset = rowHeaders ? rowHeaderWidth : 0;
   let rightOffset = 0;
 
   // Calculate left sticky offsets

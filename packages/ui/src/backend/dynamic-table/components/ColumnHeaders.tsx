@@ -1,7 +1,7 @@
 import React, { memo, useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { Filter, MoreVertical } from 'lucide-react';
 import { useT } from '@open-mercato/shared/lib/i18n/context';
-import { useCellStore, useSelection } from '../hooks/index';
+import { useCellStore, useRowHeaderWidth, useSelection } from '../hooks/index';
 import { useFieldSuggestionLoader } from '../hooks/useSuggestionFetch';
 import { ColumnDef, ColumnGroup, SortState, ContextMenuAction, FilterRow, LoadFilterSuggestions } from '../types/index';
 import {
@@ -264,6 +264,7 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
     plain = false,
     columnGroups,
   }) => {
+    const rowHeaderWidth = useRowHeaderWidth();
     const t = useT();
     const store = useCellStore();
     const selection = useSelection();
@@ -833,7 +834,7 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
       return (
         <tr className="hot-col-group-row" style={{ display: 'flex', width: `${totalWidth}px` }}>
           {rowHeaders && (
-            <th className="hot-row-header hot-col-group-lead" aria-hidden="true" style={{ ...fixed(50), position: 'sticky', left: 0, zIndex: 4 }} />
+            <th className="hot-row-header hot-col-group-lead" aria-hidden="true" style={{ ...fixed(rowHeaderWidth), position: 'sticky', left: 0, zIndex: 4 }} />
           )}
           {cells.map((cell) => {
             if (cell.type === 'spacer') {
@@ -896,8 +897,8 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
                 <th
                   className="hot-row-header"
                   style={{
-                    width: 50,
-                    flexBasis: 50,
+                    width: rowHeaderWidth,
+                    flexBasis: rowHeaderWidth,
                     flexShrink: 0,
                     flexGrow: 0,
                     position: 'sticky',
