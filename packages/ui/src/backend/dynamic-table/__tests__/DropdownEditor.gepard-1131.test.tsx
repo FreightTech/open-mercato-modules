@@ -96,8 +96,45 @@ describe('DropdownEditor — GEPARD-1131', () => {
     expect(onSave).toHaveBeenCalledWith('', false)
   })
 
+  // p3R #112289 (CHECK #6366): Tab with NOTHING chosen keeps the cell as it was — the highlight of an untouched list sits
+  // on the first option of an empty cell (or of a value not in the list), and taking it wrote 'USD' into every Tab-ed
+  // through dropdown cell of every table.
+  it.each([
+    ['an empty cell opened by a click', 'pointer', '', ['', false], false],
+    ['an empty cell opened by Enter', null, '', ['', false], false],
+    ['a value not in the list (old data), opened by a click', 'pointer', 'CHF', null, true],
+    ['a value in the list, opened by a click', 'pointer', 'EUR', ['EUR', false], false],
+  ] as const)('Tab with nothing chosen: %s → as before', (_name, via, value, saved, cancelled) => {
+    const { input, onSave, onCancel } = setup(via as 'pointer' | null, value)
+    fireEvent.keyDown(input, { key: 'Tab' })
+    if (saved) expect(onSave).toHaveBeenCalledWith(...saved)
+    else expect(onSave).not.toHaveBeenCalled()
+    expect(onCancel).toHaveBeenCalledTimes(cancelled ? 1 : 0)
+  })
+
+  it('an empty cell opened by a click: Enter (kept on the cell) then Tab — still empty, nothing chosen', () => {
+    const { input, onSave } = setup('pointer', '')
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.keyDown(input, { key: 'Tab' })
+    expect(onSave).toHaveBeenCalledWith('', false)
+  })
+
+  it('an empty cell: ↓ then Tab takes the option reached', () => {
+    const { input, onSave } = setup('pointer', '')
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Tab' })
+    expect(onSave).toHaveBeenCalledWith('EUR', false)
+  })
+
   it('opens on its current choice asking for it selected (typing replaces it); an unknown value is not', () => {
     expect(setup('pointer').input.dataset.selectAllOnOpen).toBe('true')
+  })
+
+  it('an option pointed at, then Tab: that option', () => {
+    const { input, onSave } = setup('pointer', '')
+    fireEvent.mouseEnter(screen.getByText('PLN'))
+    fireEvent.keyDown(input, { key: 'Tab' })
+    expect(onSave).toHaveBeenCalledWith('PLN', false)
   })
 })
 

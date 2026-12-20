@@ -757,7 +757,11 @@ export const DropdownEditor: React.FC<BaseEditorProps> = ({
     // keeps the list open on this cell. Opened by Enter (the keyboard), Enter keeps the choice and moves down, as before.
     const store = React.useContext(CellStoreContext);
     const enterSwallowedRef = useRef(store?.getEditingVia?.() !== 'pointer');
-    const markChosen = () => { enterSwallowedRef.current = true; };
+    // A real choice in this list: an arrow, an option pointed at, or letters typed (p3R #112289). Only then does Tab take
+    // the highlighted option; untouched, the highlight sits on the FIRST option of an empty cell (or of a value not in the
+    // list) and Tab must keep the cell as it was.
+    const chosenRef = useRef(false);
+    const markChosen = () => { enterSwallowedRef.current = true; chosenRef.current = true; };
 
     /** The option a key takes: the highlighted one while the list shows something, else none. */
     const highlighted = () => (showDropdown && filteredOptions.length > 0 ? filteredOptions[highlightedIndex] : undefined);
@@ -874,7 +878,8 @@ export const DropdownEditor: React.FC<BaseEditorProps> = ({
             // The list a click opened: this Enter "opens" it — it is open already, on this cell. Nothing moves.
             e.preventDefault();
             e.stopPropagation();
-            markChosen();
+            // Only this once — and no choice: Tab after it still keeps an empty cell empty (p3R #112289).
+            enterSwallowedRef.current = true;
             setShowDropdown(true);
             return;
         }
@@ -909,8 +914,8 @@ export const DropdownEditor: React.FC<BaseEditorProps> = ({
             // GEPARD-1131: Tab takes what the list shows highlighted — the option reached with the arrows or the one the
             // typed letters left ('P' → PLN) — as Enter does; before, only an exact typed value was kept and 'PLN' chosen
             // with the arrows (or 'P' typed) was lost. Save without clearing editing - navigation hook will handle it.
-            // Text typed and then cleared still clears the cell, as before.
-            const selected = hasUserTyped && textValue.trim() === '' ? undefined : highlighted();
+            // Nothing chosen (an empty cell, a value not in the list, text typed and cleared): the typed text, as before.
+            const selected = chosenRef.current ? highlighted() : undefined;
             if (selected !== undefined) take(selected);
             else {
                 setShowDropdown(false);
@@ -925,6 +930,8 @@ export const DropdownEditor: React.FC<BaseEditorProps> = ({
         onChange(val);
         setShowDropdown(true);
         setHasUserTyped(true); // Mark that user has typed
+        // Letters typed are a choice (Tab takes what they leave highlighted); text cleared is none.
+        chosenRef.current = val.trim() !== '';
     };
 
     return (
