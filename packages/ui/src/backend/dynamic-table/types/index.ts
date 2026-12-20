@@ -691,6 +691,12 @@ export interface TableUIConfig {
    */
   rowHeaderWidth?: number;
   /**
+   * 0.14.60 (GEPARD-1129, owner 20.12: "dodatkowe akcje jako ostatnia bardzo mała kolumna z prawej") — the row kebab
+   * (`rowActions`) only while the pointer is on its row, the keyboard is on it or its menu is open, in a narrow trailing
+   * column (set `actionsColumnWidth`, e.g. 24). Default false: the kebab always shows, as before.
+   */
+  rowActionsOnHover?: boolean;
+  /**
    * Offer a view switcher in the toolbar's icon cluster.
    *
    * Two or more entries render an M3 segmented button; fewer render nothing,

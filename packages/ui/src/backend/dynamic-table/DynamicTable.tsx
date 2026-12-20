@@ -4544,6 +4544,8 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       // 0.14.58 (sheet mode) — spreadsheet grid lines, blank empties; the row drag in progress.
       data-cell-grid={cellGrid ? 'true' : undefined}
       data-row-dragging={rowDrag ? 'true' : undefined}
+      // 0.14.60 — the row kebab only on its row's hover (`uiConfig.rowActionsOnHover`).
+      data-row-actions-hover={uiConfig.rowActionsOnHover ? 'true' : undefined}
       // What the container holds, as attributes — NOT discovered by CSS
       // `:has(.hot-toolbar)` / `:has(.hot-card)`. A container-level `:has()`
       // with a descendant argument makes every DOM insertion inside the grid

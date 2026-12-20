@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RowMoveHandleProps } from '../components/RowHeaderCell';
 
 /**
- * 0.14.58 (GEPARD-1129, sheet mode) — moving rows with the ⋮⋮ handle (`uiConfig.onRowMove`).
+ * 0.14.58 (GEPARD-1129, sheet mode) — moving rows (`uiConfig.onRowMove`). Since 0.14.60 (owner 20.12) the row is picked
+ * up on its checkbox cell, not a ⋮⋮ button: a press there that moves more than `DRAG_THRESHOLD_PX` is a drag (and the
+ * click that ends it is swallowed, so the checkbox does not tick); a press that does not move is the plain click that
+ * ticks it. On the keyboard: Alt+↑ / Alt+↓ on the checkbox.
  *
  * The table never reorders anything itself: it reports `(fromIndex, toIndex)` — positions in the host's `data` —
  * and the host passes the reordered data back. `toIndex` is where the row ends up once moved, i.e. it already
@@ -11,6 +14,9 @@ import type { RowMoveHandleProps } from '../components/RowHeaderCell';
  * The drag is pointer events on the handle plus a hit-test of the row under the pointer (`tr[data-row]` inside the
  * grid), so it needs no row geometry of its own and works with the row virtualiser as it is.
  */
+
+/** How far the pointer moves on the checkbox cell before a press becomes a drag. */
+export const DRAG_THRESHOLD_PX = 4;
 
 /** The live drag: the row being moved and the slot (0..rowCount) it would be inserted at. */
 export interface RowDrag {
@@ -60,7 +66,7 @@ export function useRowReorder({ onRowMove, rowCount, enabled, gridRef, label }: 
     (row: number) => {
       // The moved row re-renders at its new index; keep the keyboard on it so ↑ / ↓ can be pressed again.
       requestAnimationFrame(() => {
-        gridRef.current?.querySelector<HTMLElement>(`tr[data-row="${row}"] .hot-row-move`)?.focus();
+        gridRef.current?.querySelector<HTMLElement>(`tr[data-row="${row}"] .hot-row-select`)?.focus();
       });
     },
     [gridRef],
@@ -69,14 +75,23 @@ export function useRowReorder({ onRowMove, rowCount, enabled, gridRef, label }: 
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLElement>, row: number) => {
       if (e.button !== 0 || row >= latest.current.rowCount) return;
-      e.preventDefault();
+      // No preventDefault: a press that never moves is the click that ticks the checkbox.
       e.stopPropagation();
       cleanupRef.current?.();
-      const start: RowDrag = { from: row, slot: row };
-      dragRef.current = start;
-      setDrag(start);
+      const origin = { x: e.clientX, y: e.clientY };
+      let started = false;
 
       const move = (ev: PointerEvent) => {
+        if (!started) {
+          if (Math.hypot(ev.clientX - origin.x, ev.clientY - origin.y) <= DRAG_THRESHOLD_PX) return;
+          started = true;
+          const start: RowDrag = { from: row, slot: row };
+          dragRef.current = start;
+          setDrag(start);
+          // The drag owns the pointer from here: no text selection, no ticked checkbox at the end (below).
+          window.getSelection?.()?.removeAllRanges();
+        }
+        ev.preventDefault();
         const grid = gridRef.current;
         const hit = document.elementFromPoint(ev.clientX, ev.clientY);
         const tr = hit instanceof Element ? hit.closest<HTMLElement>('tr[data-row]') : null;
@@ -94,7 +109,17 @@ export function useRowReorder({ onRowMove, rowCount, enabled, gridRef, label }: 
       };
       const finish = (commit: boolean) => {
         const done = dragRef.current;
+        const wasDrag = started;
         cleanup();
+        // The click the browser sends after a drag that ends on the checkbox would tick it: swallow that one click.
+        if (wasDrag) {
+          const swallow = (ev: MouseEvent) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+          };
+          window.addEventListener('click', swallow, { capture: true, once: true });
+          setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
+        }
         if (!commit || !done) return;
         const to = rowMoveTarget(done.from, done.slot);
         if (to !== null) latest.current.onRowMove?.(done.from, to);
@@ -102,7 +127,7 @@ export function useRowReorder({ onRowMove, rowCount, enabled, gridRef, label }: 
       const up = () => finish(true);
       const cancel = () => finish(false);
       const key = (ev: KeyboardEvent) => {
-        if (ev.key === 'Escape') {
+        if (ev.key === 'Escape' && started) {
           ev.preventDefault();
           cancel();
         }
@@ -116,7 +141,7 @@ export function useRowReorder({ onRowMove, rowCount, enabled, gridRef, label }: 
         dragRef.current = null;
         setDrag(null);
       };
-      window.addEventListener('pointermove', move);
+      window.addEventListener('pointermove', move, { passive: false });
       window.addEventListener('pointerup', up);
       window.addEventListener('pointercancel', cancel);
       window.addEventListener('keydown', key, true);
@@ -127,8 +152,8 @@ export function useRowReorder({ onRowMove, rowCount, enabled, gridRef, label }: 
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLElement>, row: number) => {
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-      // The grid moves its cell cursor on arrows; on the handle they move the row.
+      if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || !e.altKey) return;
+      // Alt+↑ / Alt+↓ on the row's checkbox move the row (the grid's own Alt+arrows never reach a focused checkbox).
       e.preventDefault();
       e.stopPropagation();
       const to = e.key === 'ArrowUp' ? row - 1 : row + 1;

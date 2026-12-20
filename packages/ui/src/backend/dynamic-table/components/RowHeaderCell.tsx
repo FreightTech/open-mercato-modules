@@ -15,13 +15,15 @@ export interface RowHeaderCellProps {
   /** Accessible name of the selection checkbox — translated by the row, once. */
   selectLabel?: string;
   /**
-   * 0.14.58 (sheet mode, `uiConfig.onRowMove`) — the ⋮⋮ handle that moves this row: drag it, or focus it and press
-   * ↑ / ↓. Omitted: no handle.
+   * 0.14.58 (sheet mode, `uiConfig.onRowMove`) — moving this row. Since 0.14.60 (GEPARD-1129, owner 20.12: "drag and
+   * drop powinien być na checkboxie") there is no ⋮⋮ button: pressing the checkbox cell and moving the pointer more
+   * than 4 px drags the row (a plain click still ticks the checkbox); Alt+↑ / Alt+↓ on the checkbox moves it by one.
+   * Omitted: the row cannot be moved.
    */
   moveHandle?: RowMoveHandleProps;
 }
 
-/** The row's ⋮⋮ handle (`uiConfig.onRowMove`). Handlers take the row index so one stable pair serves every row. */
+/** The row's move handlers (`uiConfig.onRowMove`). Handlers take the row index so one stable pair serves every row. */
 export interface RowMoveHandleProps {
   label: string;
   onPointerDown: (e: React.PointerEvent<HTMLElement>, row: number) => void;
@@ -31,22 +33,7 @@ export interface RowMoveHandleProps {
 const RowHeaderCell: React.FC<RowHeaderCellProps> = memo(
   ({ row, isNewRow, isInRowRange, rowRangeEdges, onCancel, onDoubleClick, selectable, selected, onToggleSelect, selectLabel = 'Select row', moveHandle }) => {
     const rowHeaderWidth = useRowHeaderWidth();
-    const handle = moveHandle && !isNewRow ? (
-      <button
-        type="button"
-        className="hot-row-move"
-        aria-label={moveHandle.label}
-        title={moveHandle.label}
-        onPointerDown={(e) => moveHandle.onPointerDown(e, row)}
-        // The grid starts a cell / row-range selection on mousedown; a press on the handle is a move, never that.
-        onMouseDown={(e) => e.stopPropagation()}
-        onClick={(e) => e.stopPropagation()}
-        onDoubleClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => moveHandle.onKeyDown(e, row)}
-      >
-        ⋮⋮
-      </button>
-    ) : null;
+    const movable = !!moveHandle && !isNewRow;
     return (
       <td
         className="hot-row-header"
@@ -59,8 +46,11 @@ const RowHeaderCell: React.FC<RowHeaderCellProps> = memo(
         // v2 checkbox mode: clicking the header cell must NOT start a grid
         // row-range selection — only the checkbox toggles selection. Swallow
         // mousedown so it never reaches the container's selection handler.
-        onMouseDown={selectable || handle ? (e) => e.stopPropagation() : undefined}
-        data-row-move={handle ? 'true' : undefined}
+        onMouseDown={selectable || movable ? (e) => e.stopPropagation() : undefined}
+        // The whole cell, checkbox included, is where a row is picked up; the hook starts the drag only past 4 px.
+        onPointerDown={movable ? (e) => moveHandle!.onPointerDown(e, row) : undefined}
+        data-row-move={movable ? 'true' : undefined}
+        title={movable ? moveHandle!.label : undefined}
         style={{
           width: rowHeaderWidth,
           flexBasis: rowHeaderWidth,
@@ -83,21 +73,20 @@ const RowHeaderCell: React.FC<RowHeaderCellProps> = memo(
             ✕
           </button>
         ) : selectable ? (
-          <>
-            <input
-              type="checkbox"
-              className="hot-row-select"
-              checked={!!selected}
-              onChange={() => onToggleSelect?.()}
-              onClick={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              onDoubleClick={(e) => e.stopPropagation()}
-              aria-label={selectLabel}
-            />
-            {handle}
-          </>
-        ) : handle ? (
-          handle
+          <input
+            type="checkbox"
+            className="hot-row-select"
+            checked={!!selected}
+            onChange={() => onToggleSelect?.()}
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onKeyDown={movable ? (e) => moveHandle!.onKeyDown(e, row) : undefined}
+            aria-label={selectLabel}
+            aria-keyshortcuts={movable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+          />
+        ) : movable ? (
+          <span className="hot-row-number">{row + 1}</span>
         ) : (
           row + 1
         )}
