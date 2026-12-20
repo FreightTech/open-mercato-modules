@@ -170,7 +170,11 @@ const Cell: React.FC<CellProps> = memo(({ row, col, colConfig, ariaColIndex, sti
           const supportsSelection =
             inputRef.current.type === undefined || // textarea
             ['text', 'password', 'search', 'tel', 'url', 'number'].includes(inputRef.current.type);
-          if (supportsSelection && inputRef.current.setSelectionRange) {
+          // GEPARD-1131: an editor that opens on its current choice (the dropdown's label) asks for it selected, so the
+          // letters typed replace it ('P' filters to PLN) instead of being added after it ('USDP' — nothing found).
+          if ((inputRef.current as HTMLElement).dataset?.selectAllOnOpen === 'true' && inputRef.current.select) {
+            inputRef.current.select();
+          } else if (supportsSelection && inputRef.current.setSelectionRange) {
             const length = inputRef.current.value?.length || 0;
             try {
               inputRef.current.setSelectionRange(length, length);

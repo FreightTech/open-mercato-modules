@@ -8,6 +8,7 @@ import { dateFnsLocaleFor, formatTypedDate, isoDatePlaceholderFor, parseTypedDat
 import { apiCall } from '../../utils/apiCall';
 import { markDateTimeEditor, parseLocaleNumber } from '../utils/dateTimeColumn';
 import { markPickerEditor } from '../utils/pickerColumn';
+import { CellStoreContext } from '../hooks/index';
 
 interface BaseEditorProps {
     value: any;
@@ -750,6 +751,24 @@ export const DropdownEditor: React.FC<BaseEditorProps> = ({
     const cellRef = useRef<HTMLTextAreaElement>(null);
     const dropdownRef = useRef<HTMLDivElement>(null);
     const isClickingDropdownRef = useRef(false);
+    // GEPARD-1131 (p37 / p38, p3T #112232): a click on the cell already opened this list; the person then pressed Enter
+    // "to open it" — and Enter took the current choice and moved the editor to the row BELOW, so the choice they made
+    // next landed in the wrong line. The first Enter on a list a click opened, before anything was chosen or typed,
+    // keeps the list open on this cell. Opened by Enter (the keyboard), Enter keeps the choice and moves down, as before.
+    const store = React.useContext(CellStoreContext);
+    const enterSwallowedRef = useRef(store?.getEditingVia?.() !== 'pointer');
+    const markChosen = () => { enterSwallowedRef.current = true; };
+
+    /** The option a key takes: the highlighted one while the list shows something, else none. */
+    const highlighted = () => (showDropdown && filteredOptions.length > 0 ? filteredOptions[highlightedIndex] : undefined);
+    const take = (option: any) => {
+        const selectedValue = typeof option === 'string' ? option : option.value;
+        setTextValue(selectedValue);
+        setShowDropdown(false);
+        onChange(selectedValue);
+        // Save without clearing - navigation hook will handle it
+        onSave(selectedValue, false);
+    };
 
     // Typed text is only a filter: it commits as the option it names (by value
     // or, case-insensitively, by label), '' clears, anything else is dropped.
@@ -851,16 +870,19 @@ export const DropdownEditor: React.FC<BaseEditorProps> = ({
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (e.key === 'Enter' && !e.shiftKey && !enterSwallowedRef.current && !hasUserTyped) {
+            // The list a click opened: this Enter "opens" it — it is open already, on this cell. Nothing moves.
+            e.preventDefault();
+            e.stopPropagation();
+            markChosen();
+            setShowDropdown(true);
+            return;
+        }
         if (e.key === 'Enter' && !e.shiftKey) {
             // If dropdown is showing and has filtered options, select highlighted
-            if (showDropdown && filteredOptions.length > 0) {
-                const selected = filteredOptions[highlightedIndex];
-                const selectedValue = typeof selected === 'string' ? selected : selected.value;
-                setTextValue(selectedValue);
-                setShowDropdown(false);
-                onChange(selectedValue);
-                // Save without clearing - navigation hook will handle it
-                onSave(selectedValue, false);
+            const selected = highlighted();
+            if (selected !== undefined) {
+                take(selected);
             } else {
                 // Save without clearing editing - navigation hook will handle clearing
                 setShowDropdown(false);
@@ -873,16 +895,27 @@ export const DropdownEditor: React.FC<BaseEditorProps> = ({
             onCancel();
         } else if (e.key === 'ArrowDown') {
             e.preventDefault();
+            markChosen();
+            setShowDropdown(true);
             setHighlightedIndex(prev =>
                 prev < filteredOptions.length - 1 ? prev + 1 : prev
             );
         } else if (e.key === 'ArrowUp') {
             e.preventDefault();
+            markChosen();
+            setShowDropdown(true);
             setHighlightedIndex(prev => prev > 0 ? prev - 1 : 0);
         } else if (e.key === 'Tab') {
-            // Save without clearing editing - navigation hook will handle clearing
-            setShowDropdown(false);
-            commitTyped(textValue, false);
+            // GEPARD-1131: Tab takes what the list shows highlighted — the option reached with the arrows or the one the
+            // typed letters left ('P' → PLN) — as Enter does; before, only an exact typed value was kept and 'PLN' chosen
+            // with the arrows (or 'P' typed) was lost. Save without clearing editing - navigation hook will handle it.
+            // Text typed and then cleared still clears the cell, as before.
+            const selected = hasUserTyped && textValue.trim() === '' ? undefined : highlighted();
+            if (selected !== undefined) take(selected);
+            else {
+                setShowDropdown(false);
+                commitTyped(textValue, false);
+            }
         }
     };
 
@@ -913,6 +946,8 @@ export const DropdownEditor: React.FC<BaseEditorProps> = ({
                     }
                 }}
                 className="hot-cell-editor hot-dropdown-editor"
+                // Opened on the current choice: Cell selects it, so typing replaces it (GEPARD-1131).
+                data-select-all-on-open={currentOption ? 'true' : undefined}
                 placeholder={t('dynamicTable.dropdown.typeToFilter', 'Type to filter...')}
             />
 
@@ -951,7 +986,8 @@ export const DropdownEditor: React.FC<BaseEditorProps> = ({
                                         isClickingDropdownRef.current = true;
                                         handleOptionClick(option);
                                     }}
-                                    onMouseEnter={() => setHighlightedIndex(index)}
+                                    // A pointed-at option is a choice: Enter then takes it (GEPARD-1131).
+                                    onMouseEnter={() => { markChosen(); setHighlightedIndex(index); }}
                                 >
                                     {optLabel}
                                 </div>

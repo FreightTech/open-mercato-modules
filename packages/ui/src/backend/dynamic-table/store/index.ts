@@ -41,6 +41,11 @@ export interface CellStore {
   /** The marching-ants rectangle, or `null` when nothing is marked. */
   getClipboardMarker(): ClipboardMarker | null;
   getEditingCell(): { row: number; col: number } | null;
+  /**
+   * 0.14.61 (GEPARD-1131) — how the open editor was opened: `'pointer'` when a one-click picker cell (dropdown…) opened
+   * it on release, else `null` (Enter, double-click, Tab, a consumer). Optional for stores made elsewhere.
+   */
+  getEditingVia?(): 'pointer' | null;
   getSaveState(row: number, col: number): SaveStateType;
   isNewRow(row: number): boolean;
   hasNewRows(): boolean;
@@ -96,7 +101,7 @@ export interface CellStore {
    * Repaints the UNION of the old and the new rectangle, nothing else.
    */
   setClipboardMarker(marker: ClipboardMarker | null): void;
-  setEditingCell(row: number, col: number): void;
+  setEditingCell(row: number, col: number, via?: 'pointer'): void;
   clearEditing(): void;
   /**
    * The cell under the pointer, or `null` on leaving the grid. Repaints only
@@ -187,6 +192,8 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
   // to outlive the cursor moving away, which is the entire point of it.
   let clipboardMarker: ClipboardMarker | null = null;
   let editingCell: { row: number; col: number } | null = null;
+  // GEPARD-1131 — the editor was opened by a click on a picker cell (see `getEditingVia`).
+  let editingVia: 'pointer' | null = null;
   // Pointer position in CELL space. See `setHoveredCell` for why this is not
   // React state.
   let hoveredCell: { row: number; col: number } | null = null;
@@ -410,6 +417,10 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
 
     getEditingCell(): { row: number; col: number } | null {
       return editingCell;
+    },
+
+    getEditingVia(): 'pointer' | null {
+      return editingCell ? editingVia : null;
     },
 
     getSaveState(row: number, col: number): SaveStateType {
@@ -680,7 +691,7 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
       return -1;
     },
 
-    setEditingCell(row: number, col: number): void {
+    setEditingCell(row: number, col: number, via?: 'pointer'): void {
       // A cell read-only for its ROW opens no editor, whatever path asked (double-click, Enter, Tab, a one-click
       // picker, a consumer calling the store): the one place every editor opening goes through (0.14.35). A whole
       // read-only column keeps its old rule — a custom `editor` still wins there.
@@ -688,6 +699,7 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
       if (typeof column?.readOnly === 'function' && isCellReadOnly(column, rowDataMap.get(row), row)) return;
       const prev = editingCell;
       editingCell = { row, col };
+      editingVia = via ?? null;
 
       if (prev) {
         bumpRevision(prev.row, prev.col);
@@ -706,6 +718,7 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
     },
 
     clearEditing(): void {
+      editingVia = null;
       if (editingCell) {
         const { row, col } = editingCell;
         editingCell = null;
