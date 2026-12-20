@@ -392,7 +392,8 @@ export function createMouseHandlers(
       type === 'range' &&
       anchor?.row === pending.row && anchor.col === pending.col &&
       focus?.row === pending.row && focus.col === pending.col;
-    if (stillOneCell) store.setEditingCell(pending.row, pending.col);
+    // 'pointer': the list opened by this click — the first Enter in it opens nothing more (GEPARD-1131, DropdownEditor).
+    if (stillOneCell) store.setEditingCell(pending.row, pending.col, 'pointer');
   };
 
   /**
