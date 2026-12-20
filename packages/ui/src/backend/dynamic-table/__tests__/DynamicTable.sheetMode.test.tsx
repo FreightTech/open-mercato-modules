@@ -60,7 +60,9 @@ beforeAll(() => {
 const container = () => document.querySelector<HTMLElement>('.hot-container')!
 const headerCell = (title: string) =>
   Array.from(document.querySelectorAll<HTMLElement>('th.hot-col-header')).find((th) => th.textContent?.includes(title))!
-const handles = () => Array.from(document.querySelectorAll<HTMLButtonElement>('td.hot-row-header button.hot-row-move'))
+// 0.14.60: the row is picked up on its leading (checkbox) cell — no ⋮⋮ button.
+const handles = () => Array.from(document.querySelectorAll<HTMLElement>('td.hot-row-header[data-row-move="true"]'))
+const checkbox = (i: number) => bodyRow(i).querySelector<HTMLInputElement>('td.hot-row-header input.hot-row-select')!
 const bodyRow = (i: number) => document.querySelector<HTMLElement>(`.hot-virtual-container tr[data-row="${i}"]`)!
 
 describe('sheet mode is opt-in — a table without it renders as before', () => {
@@ -273,35 +275,39 @@ describe('uiConfig.columnGroups', () => {
 })
 
 describe('uiConfig.onRowMove', () => {
-  it('puts a ⋮⋮ handle on every row, in a leading column even without selection', () => {
+  it('makes the leading cell of every row the handle, even without selection — and draws no ⋮⋮ button (owner 20.12)', () => {
     render(harness({ uiConfig: { onRowMove: jest.fn() } }))
     expect(handles()).toHaveLength(rows.length)
-    expect(handles()[0].getAttribute('aria-label')).toBe('Move row')
+    expect(handles()[0].getAttribute('title')).toBe('Move row')
+    expect(document.querySelectorAll('.hot-row-move, button.hot-row-move')).toHaveLength(0)
     expect(document.querySelectorAll('td.hot-row-header input.hot-row-select')).toHaveLength(0)
   })
 
-  it('sits beside the checkbox when rows can be selected', () => {
+  it('with selection the checkbox cell itself is the handle: the checkbox and nothing beside it', () => {
     render(harness({ uiConfig: { onRowMove: jest.fn() }, rowSelection: true }))
     const cell = bodyRow(1).querySelector('td.hot-row-header')!
+    expect(cell.getAttribute('data-row-move')).toBe('true')
     expect(cell.querySelector('input.hot-row-select')).not.toBeNull()
-    expect(cell.querySelector('button.hot-row-move')).not.toBeNull()
+    expect(cell.querySelectorAll('button')).toHaveLength(0)
+    expect(checkbox(1).getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowUp Alt+ArrowDown')
   })
 
-  it('↑ / ↓ on the handle move the row by one, never past either end', () => {
+  it('Alt+↑ / Alt+↓ on the checkbox move the row by one, never past either end; plain arrows do not', () => {
     const onRowMove = jest.fn()
-    render(harness({ uiConfig: { onRowMove } }))
-    fireEvent.keyDown(handles()[0], { key: 'ArrowDown' })
+    render(harness({ uiConfig: { onRowMove }, rowSelection: true }))
+    fireEvent.keyDown(checkbox(0), { key: 'ArrowDown', altKey: true })
     expect(onRowMove).toHaveBeenLastCalledWith(0, 1)
-    fireEvent.keyDown(handles()[2], { key: 'ArrowUp' })
+    fireEvent.keyDown(checkbox(2), { key: 'ArrowUp', altKey: true })
     expect(onRowMove).toHaveBeenLastCalledWith(2, 1)
     onRowMove.mockClear()
-    fireEvent.keyDown(handles()[0], { key: 'ArrowUp' })
-    fireEvent.keyDown(handles()[2], { key: 'ArrowDown' })
-    fireEvent.keyDown(handles()[1], { key: 'Enter' })
+    fireEvent.keyDown(checkbox(0), { key: 'ArrowUp', altKey: true })
+    fireEvent.keyDown(checkbox(2), { key: 'ArrowDown', altKey: true })
+    fireEvent.keyDown(checkbox(1), { key: 'ArrowDown' })
+    fireEvent.keyDown(checkbox(1), { key: 'Enter' })
     expect(onRowMove).not.toHaveBeenCalled()
   })
 
-  describe('dragging the handle', () => {
+  describe('dragging from the checkbox cell', () => {
     const realElementFromPoint = document.elementFromPoint
     let under: Element | null = null
     beforeEach(() => {
@@ -315,23 +321,34 @@ describe('uiConfig.onRowMove', () => {
     // jsdom has no PointerEvent; a MouseEvent of the pointer type carries `button` and the coordinates.
     const press = (el: Element) =>
       act(() => {
-        el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientY: 10 }))
+        el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 10, clientY: 10 }))
       })
-    const pointer = (type: string, clientY: number) =>
+    const pointer = (type: string, clientY: number, clientX = 10) =>
       act(() => {
-        const e = new MouseEvent(type, { bubbles: true, clientX: 10, clientY })
+        const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY })
         window.dispatchEvent(e)
       })
+
+    it('a press is not a drag until the pointer moves more than 4 px', () => {
+      const onRowMove = jest.fn()
+      render(harness({ uiConfig: { onRowMove } }))
+      press(handles()[0])
+      expect(container().getAttribute('data-row-dragging')).toBeNull()
+      under = bodyRow(0).querySelector('td.hot-cell')
+      pointer('pointermove', 13, 12) // 3.6 px
+      expect(container().getAttribute('data-row-dragging')).toBeNull()
+      pointer('pointerup', 13, 12)
+      expect(onRowMove).not.toHaveBeenCalled()
+    })
 
     it('reports where the row lands and shows the drop line meanwhile', () => {
       const onRowMove = jest.fn()
       render(harness({ uiConfig: { onRowMove } }))
       press(handles()[0])
-      expect(container().getAttribute('data-row-dragging')).toBe('true')
-      expect(bodyRow(0).getAttribute('data-row-moving')).toBe('true')
-
       under = bodyRow(2).querySelector('td.hot-cell')
       pointer('pointermove', 400) // lower half of the last row → after it
+      expect(container().getAttribute('data-row-dragging')).toBe('true')
+      expect(bodyRow(0).getAttribute('data-row-moving')).toBe('true')
       expect(bodyRow(2).getAttribute('data-drop-edge')).toBe('bottom')
 
       pointer('pointerup', 400)
@@ -370,6 +387,28 @@ describe('uiConfig.onRowMove', () => {
       expect(onRowMove).not.toHaveBeenCalled()
       expect(container().getAttribute('data-row-dragging')).toBeNull()
     })
+
+    it('the click that ends a drag on the checkbox does not tick it; a click without a drag does', () => {
+      const onRowMove = jest.fn()
+      const onSelectionChange = jest.fn()
+      render(harness({ uiConfig: { onRowMove }, rowSelection: true, onSelectionChange }))
+      press(checkbox(0))
+      under = bodyRow(2).querySelector('td.hot-cell')
+      pointer('pointermove', 400)
+      pointer('pointerup', 400)
+      expect(onRowMove).toHaveBeenCalledWith(0, 2)
+      act(() => { fireEvent.click(checkbox(0)) })
+      expect(checkbox(0).checked).toBe(false)
+
+      // The swallow is one click, gone by the next task: a plain press + click ticks the checkbox.
+      return new Promise<void>((resolve) => setTimeout(() => {
+        press(checkbox(1))
+        pointer('pointerup', 10)
+        act(() => { fireEvent.click(checkbox(1)) })
+        expect(checkbox(1).checked).toBe(true)
+        resolve()
+      }, 5))
+    })
   })
 
   it('offers no handle while rows are grouped', () => {
@@ -387,5 +426,27 @@ describe('uiConfig.onRowMove', () => {
     expect(dropEdgeFor({ from: 0, slot: 3 }, 2, 3)).toBe('bottom')
     expect(dropEdgeFor({ from: 0, slot: 1 }, 1, 3)).toBeUndefined()
     expect(dropEdgeFor(null, 0, 3)).toBeUndefined()
+  })
+})
+
+describe('uiConfig.rowActionsOnHover (0.14.60)', () => {
+  const rowActions = () => [{ id: 'dup', label: 'Duplikuj', onClick: jest.fn() }]
+  it('marks the container and keeps the kebab in a narrow trailing column', () => {
+    render(harness({ rowActions, actionsColumnWidth: 24, uiConfig: { rowActionsOnHover: true } }))
+    expect(container().getAttribute('data-row-actions-hover')).toBe('true')
+    const cell = bodyRow(0).querySelector<HTMLElement>('td.hot-actions-cell')!
+    expect(cell.style.width).toBe('24px')
+    expect(cell.querySelector('button.hot-row-actions-btn')).not.toBeNull()
+  })
+  it('without it the kebab shows as before', () => {
+    render(harness({ rowActions }))
+    expect(container().getAttribute('data-row-actions-hover')).toBeNull()
+  })
+  it('the stylesheet hides the kebab until its row is hovered or it has the keyboard', () => {
+    const fs = require('fs') as typeof import('fs')
+    const path = require('path') as typeof import('path')
+    const css = fs.readFileSync(path.join(__dirname, '../styles/DynamicTable.v2.css'), 'utf8')
+    expect(css).toMatch(/\[data-row-actions-hover="true"\] \.hot-row-actions-btn \{[^}]*opacity: 0;/)
+    expect(css).toMatch(/\[data-row-actions-hover="true"\] tr:hover \.hot-row-actions-btn,/)
   })
 })

@@ -3143,9 +3143,34 @@
   margin-left: auto;
 }
 
-/* The ⋮⋮ row handle (uiConfig.onRowMove), beside the checkbox in the leading column. */
+/* 0.14.60 (GEPARD-1129) — a movable row (uiConfig.onRowMove) is picked up on its checkbox cell: no ⋮⋮ button. The
+   grip shows only on hover, as the cell's background, left of the checkbox; the cursor says it can be dragged. */
 .hot-appearance-v2 td.hot-row-header[data-row-move="true"] {
   gap: 4px;
+  cursor: grab;
+  touch-action: none;
+}
+.hot-appearance-v2 td.hot-row-header[data-row-move="true"] .hot-row-select {
+  cursor: grab;
+}
+.hot-appearance-v2 td.hot-row-header[data-row-move="true"]:hover {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='10' viewBox='0 0 6 10'%3E%3Cg fill='%2364748B'%3E%3Ccircle cx='1' cy='1' r='1'/%3E%3Ccircle cx='5' cy='1' r='1'/%3E%3Ccircle cx='1' cy='5' r='1'/%3E%3Ccircle cx='5' cy='5' r='1'/%3E%3Ccircle cx='1' cy='9' r='1'/%3E%3Ccircle cx='5' cy='9' r='1'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 2px center;
+}
+/* 0.14.60 — uiConfig.rowActionsOnHover: the row kebab in a narrow trailing column, seen on its row's hover only. */
+.hot-appearance-v2[data-row-actions-hover="true"] td.hot-actions-cell {
+  padding: 0;
+  justify-content: center;
+}
+.hot-appearance-v2[data-row-actions-hover="true"] .hot-row-actions-btn {
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+}
+.hot-appearance-v2[data-row-actions-hover="true"] tr:hover .hot-row-actions-btn,
+.hot-appearance-v2[data-row-actions-hover="true"] .hot-row-actions-btn:focus-visible {
+  opacity: 1;
 }
 .hot-row-move {
   display: inline-flex;
