@@ -55,7 +55,9 @@ export type CellWriteRejectReason =
   /** Emptying a column the module declares as required would 400. */
   | 'required'
   /** Row or column index is not on the loaded page (e.g. a clamped paste). */
-  | 'outOfRange';
+  | 'outOfRange'
+  /** A merged cell takes one value; this was another one meant for it (the leftmost is written). */
+  | 'merged';
 
 /** Coercion outcome — mirrors `utils/coerceCellValue.ts` (Wave 3). */
 export type CoerceReason = 'readOnly' | 'notCoercible' | 'notInSource';
@@ -113,7 +115,8 @@ export interface CellWriteReport {
 export type CellWriteStore = Pick<
   CellStore,
   'getRowData' | 'getRowCount' | 'beginUndoGroup' | 'endUndoGroup'
->;
+> &
+  Partial<Pick<CellStore, 'getMergeSpan'>>;
 
 export interface CellWriteDeps {
   store: CellWriteStore;
@@ -158,6 +161,7 @@ function emptyRejectionCounts(): CellWriteRejectionCounts {
     notInSource: 0,
     required: 0,
     outOfRange: 0,
+    merged: 0,
   };
 }
 
@@ -201,6 +205,45 @@ function dedupeWrites(writes: readonly CellWrite[]): CellWrite[] {
   return out;
 }
 
+/**
+ * One write per merged cell, addressed to its first column: the leftmost value meant for it (as Excel's merge keeps the
+ * leftmost). The save path puts it into every column of the run. The others are named only when they were different —
+ * copying a merged cell onto a merged cell brings the same value once per column, and nothing is lost.
+ */
+function oneWritePerMerge(
+  writes: CellWrite[],
+  store: CellWriteStore,
+  columns: ColumnDef[],
+): { writes: CellWrite[]; lost: CellWriteResult[] } {
+  if (!store.getMergeSpan) return { writes, lost: [] };
+  const kept = new Map<string, { at: number; from: number }>();
+  const out: CellWrite[] = [];
+  const others: Array<CellWrite & { key: string }> = [];
+  for (const write of writes) {
+    const span = store.getMergeSpan(write.row, write.col);
+    if (!span) {
+      out.push(write);
+      continue;
+    }
+    const key = `${write.row}:${span.start}`;
+    const before = kept.get(key);
+    if (!before) {
+      kept.set(key, { at: out.length, from: write.col });
+      out.push({ ...write, col: span.start });
+    } else if (write.col < before.from) {
+      others.push({ row: write.row, col: before.from, value: out[before.at].value, key });
+      out[before.at] = { ...write, col: span.start };
+      before.from = write.col;
+    } else {
+      others.push({ ...write, key });
+    }
+  }
+  const lost = others
+    .filter(({ key, value }) => !isCellValueUnchanged(out[kept.get(key)!.at].value, value) && !isEmptyValue(value))
+    .map(({ row, col, value }): CellWriteResult => ({ row, col, prop: columns[col]?.data ?? null, status: 'rejected', reason: 'merged', newValue: value }));
+  return { writes: out, lost };
+}
+
 // ============================================
 // THE PRIMITIVE
 // ============================================
@@ -234,10 +277,10 @@ export function applyCellWrites(
   const respectDisableFill = options.respectDisableFill ?? origin === 'fill';
 
   const requested = writes.length;
-  const deduped = dedupeWrites(writes);
+  const { writes: deduped, lost } = oneWritePerMerge(dedupeWrites(writes), store, columns);
   const rowCount = store.getRowCount();
 
-  const results: CellWriteResult[] = [];
+  const results: CellWriteResult[] = [...lost];
   const accepted: Array<{
     row: number;
     col: number;

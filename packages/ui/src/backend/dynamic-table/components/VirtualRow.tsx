@@ -2,7 +2,7 @@ import React, { memo, useRef } from 'react';
 import { useT } from '@open-mercato/shared/lib/i18n/context';
 import { MoreHorizontal, X } from 'lucide-react';
 import { VirtualItem } from '@tanstack/react-virtual';
-import { useCellStore, useRowRangeState } from '../hooks/index';
+import { useCellStore, useRowEditing, useRowRangeState } from '../hooks/index';
 import { ColumnDef } from '../types/index';
 import { AnnotationMap } from '../hooks/useAnnotations';
 import Cell from './Cell';
@@ -85,6 +85,19 @@ export interface VirtualRowProps {
   isMoveSource?: boolean;
   /** 0.14.58 — a dragged row would land on this edge of this row: the drop line. */
   dropEdge?: 'top' | 'bottom';
+  /**
+   * `fitRowsToContent` — the virtualiser's measuring ref. Given, the row is as tall as its content (at least
+   * `minRowHeight`) and is measured, instead of the one fixed `virtualRow.size`; its `wrap` columns wrap.
+   */
+  measureRef?: (element: HTMLTableRowElement | null) => void;
+  /** With `measureRef`: the density's row height, the shortest a fitted row gets. */
+  minRowHeight?: number;
+  /**
+   * The table offers rows that fit their content (`fitRowsToContent`), whichever way the person's switch is set. Such a
+   * row always carries `data-index`: after a switch to one line the virtualiser still watches the rows it measured, and
+   * it names a row by that attribute.
+   */
+  fitOffered?: boolean;
 }
 
 const VirtualRow: React.FC<VirtualRowProps> = memo(
@@ -123,6 +136,9 @@ const VirtualRow: React.FC<VirtualRowProps> = memo(
     moveHandle,
     isMoveSource,
     dropEdge,
+    measureRef,
+    minRowHeight = 0,
+    fitOffered = false,
   }) => {
     const t = useT();
     const rowActionsLabel = t('dynamicTable.rowActions', 'Row actions');
@@ -134,6 +150,11 @@ const VirtualRow: React.FC<VirtualRowProps> = memo(
     const suppressSaveClickRef = useRef(false);
     const isNewRow = store.isNewRow(rowIndex);
     const rowData = store.getRowData(rowIndex);
+    // `fitRowsToContent`: a fitted row is measured; while one of its cells has the editor open it HOLDS the height it
+    // was measured at — the editor replaces the cell's text, and a row that shrank or grew under the typing would move
+    // every row below it. The edit ends, the hold lets go, and the row is measured once with its new text.
+    const fitted = measureRef !== undefined;
+    const isEditingRow = useRowEditing(rowIndex, fitted);
 
     // `Cell` is memoised, but it takes the column definition WITH the store's
     // current width folded in — building that object inline handed every cell a
@@ -164,12 +185,29 @@ const VirtualRow: React.FC<VirtualRowProps> = memo(
       [rowRange],
     );
 
+    const isMounted = (colIndex: number) => !columnWindow?.virtualized
+      || columnWindow.segments.some((seg) => seg.type !== 'spacer' && seg.column.index === colIndex);
+
     // One cell renderer, two callers. `colIndex` is ALWAYS the absolute index
     // into `columns`, whether it arrived from a plain map or from a window
     // segment, so nothing downstream can tell the difference.
     const renderCell = (colIndex: number) => {
       const col = columns[colIndex];
       if (!col) return null;
+      // A merged run is drawn once, from its first column, as wide as its columns together. Under column virtualization
+      // only the part of it that is mounted counts, and it is never drawn across the edge of the pinned columns.
+      const span = store.getMergeSpan(rowIndex, colIndex);
+      let lastCol = colIndex;
+      if (span) {
+        const joined = (left: number) => isMounted(left) && isMounted(left + 1)
+          && (leftOffsets[left] === undefined) === (leftOffsets[left + 1] === undefined)
+          && (rightOffsets[left] === undefined) === (rightOffsets[left + 1] === undefined);
+        if (colIndex > span.start && joined(colIndex - 1)) return null;
+        while (lastCol < span.end && joined(lastCol)) lastCol += 1;
+      }
+      const mergedWidth = lastCol > colIndex
+        ? cellColConfigs.slice(colIndex, lastCol + 1).reduce((sum, c) => sum + (c.width || 100), 0)
+        : undefined;
       const cellAnnotationKey =
         annotations && rowData ? (annotationKeyAt?.(rowData, col) ?? (rowId ? `${rowId}:${col.data}` : null)) : null;
       const annotation = cellAnnotationKey ? annotations?.get(cellAnnotationKey) : undefined;
@@ -202,8 +240,12 @@ const VirtualRow: React.FC<VirtualRowProps> = memo(
           colConfig={cellColConfigs[colIndex]}
           ariaColIndex={colIndex + 1 + (rowHeaders ? 1 : 0)}
           stickyLeft={leftOffsets[colIndex]}
-          stickyRight={rightOffsets[colIndex]}
-          frozenRightEdge={lastFrozenColumnKey != null && col.data === lastFrozenColumnKey}
+          // A merged cell pinned to the right hangs from its last column.
+          stickyRight={rightOffsets[lastCol]}
+          mergedTo={lastCol > colIndex ? lastCol : undefined}
+          mergedWidth={mergedWidth}
+          wrap={fitted && !!col.wrap}
+          frozenRightEdge={lastFrozenColumnKey != null && columns[lastCol]?.data === lastFrozenColumnKey}
           onCellSave={onCellSave}
           onCellContextMenu={onCellContextMenu}
           annotationColor={annotation?.color}
@@ -225,7 +267,10 @@ const VirtualRow: React.FC<VirtualRowProps> = memo(
 
     return (
       <tr
+        ref={measureRef}
         data-row={rowIndex}
+        data-index={fitted || fitOffered ? virtualRow.index : undefined}
+        data-fit-row={fitted ? 'true' : undefined}
         data-is-new={isNewRow}
         data-row-even={rowIndex % 2 === 1 ? 'true' : undefined}
         data-row-highlighted={isHighlighted ? 'true' : undefined}
@@ -238,7 +283,9 @@ const VirtualRow: React.FC<VirtualRowProps> = memo(
           top: 0,
           left: 0,
           width: `${totalWidth}px`,
-          height: `${virtualRow.size}px`,
+          ...(fitted
+            ? { minHeight: `${isEditingRow ? Math.max(minRowHeight, virtualRow.size) : minRowHeight}px` }
+            : { height: `${virtualRow.size}px` }),
           transform: `translateY(${virtualRow.start}px)`,
         }}
       >

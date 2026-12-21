@@ -37,7 +37,28 @@ export function createCellHandlers(
   tableRef: React.RefObject<HTMLDivElement | null>,
   idColumnName: string
 ) {
+  /** A merged cell holds one value: whatever writes it writes every one of its columns, as one undo step. */
   const handleCellSave = (row: number, col: number, newValue: any, clearEditing: boolean = true) => {
+    const span = store.getMergeSpan(row, col);
+    if (!span) {
+      saveCell(row, col, newValue, clearEditing);
+      return;
+    }
+    store.beginUndoGroup();
+    try {
+      for (let c = span.start; c <= span.end; c++) {
+        if (c === col || !isCellReadOnly(columns[c], store.getRowData(row), row)) saveCell(row, c, newValue, false);
+      }
+    } finally {
+      store.endUndoGroup();
+    }
+    if (clearEditing) {
+      store.clearEditing();
+      store.focusTable();
+    }
+  };
+
+  const saveCell = (row: number, col: number, newValue: any, clearEditing: boolean) => {
     const rowData = store.getRowData(row);
     const colConfig = columns[col];
     const fieldKey = colConfig?.data;

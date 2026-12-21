@@ -1,6 +1,7 @@
 // store.ts
 
 import { isCellReadOnly, isColumnReadOnly } from '../utils/readOnly';
+import { mergeSpans, type MergedColumns, type MergeSpan } from '../utils/cellMerge';
 import type React from 'react';
 import {
   CellId,
@@ -33,6 +34,15 @@ export interface CellStore {
   getSelection(): SelectionState;
   getSelectionBounds(): SelectionBounds | null;
   getFillPreview(): FillPreview | null;
+  /**
+   * The merged run this cell belongs to (`uiConfig.cellMerge`), or null for a cell of its own. A merged run is ONE cell:
+   * its state, editor and save state are those of its first column, whichever of its columns is asked about.
+   */
+  getMergeSpan(row: number, col: number): MergeSpan | null;
+  /** Is this selection one cell — a plain one, or exactly one merged run? */
+  isOneCell(bounds: SelectionBounds | null): boolean;
+  /** Which columns of a row are merged. Set while rendering, so it notifies nobody; null = no merges. */
+  setMergeResolver(resolver: ((rowData: any) => MergedColumns) | null): void;
   /**
    * In-grid Find & Replace state. Lives HERE, not in React state: `Cell` is
    * memo'd and subscribes per cell, so routing match state through a parent
@@ -147,7 +157,7 @@ export interface CellStore {
   recordCellChange(change: UndoCellChange): void;
   /** Open a group so subsequent recorded changes coalesce into one entry. */
   beginUndoGroup(): void;
-  /** Close the open group, pushing it as a single entry if it has changes. */
+  /** Close the open group, pushing it as a single entry if it has changes. Groups nest: the outermost one counts. */
   endUndoGroup(): void;
   popUndo(): UndoEntry | null;
   popRedo(): UndoEntry | null;
@@ -203,6 +213,7 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
   const undoStack: UndoEntry[] = [];
   const redoStack: UndoEntry[] = [];
   let undoGroup: UndoCellChange[] | null = null;
+  let undoGroupDepth = 0;
   let suppressUndo = false;
   let rowCount = initialData.length;
   let storeRevision = 0;
@@ -213,6 +224,41 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
 
   // Cache, invalidated on selection change
   let boundsCache: SelectionBounds | null = null;
+
+  // Merged cells: the host's resolver and each row object's spans, dropped whenever columns, rows or resolver change.
+  let mergeResolver: ((rowData: any) => MergedColumns) | null = null;
+  let mergeCache = new WeakMap<object, ReadonlyMap<number, MergeSpan>>();
+  const forgetMerges = () => {
+    if (!mergeResolver) return;
+    mergeCache = new WeakMap();
+    boundsCache = null;
+  };
+  const mergeSpanAt = (row: number, col: number): MergeSpan | null => {
+    if (!mergeResolver) return null;
+    const rowData = rowDataMap.get(row);
+    if (rowData == null || typeof rowData !== 'object') return null;
+    let spans = mergeCache.get(rowData);
+    if (!spans) {
+      spans = mergeSpans(mergeResolver(rowData), currentColumns);
+      mergeCache.set(rowData, spans);
+    }
+    return spans.get(col) ?? null;
+  };
+  /** As in a spreadsheet: a range that touches a merged cell takes the whole of it. */
+  const withWholeMerges = (bounds: SelectionBounds): SelectionBounds => {
+    if (!mergeResolver) return bounds;
+    let { startCol, endCol } = bounds;
+    for (let grown = true; grown; ) {
+      grown = false;
+      for (let row = bounds.startRow; row <= bounds.endRow; row++) {
+        const left = mergeSpanAt(row, startCol);
+        const right = mergeSpanAt(row, endCol);
+        if (left && left.start < startCol) { startCol = left.start; grown = true; }
+        if (right && right.end > endCol) { endCol = right.end; grown = true; }
+      }
+    }
+    return { ...bounds, startCol, endCol };
+  };
 
   const getCellId = (row: number, col: number): CellId => `${row}:${col}`;
 
@@ -237,12 +283,12 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
       };
     }
 
-    return {
+    return withWholeMerges({
       startRow: Math.min(selection.anchor.row, selection.focus.row),
       endRow: Math.max(selection.anchor.row, selection.focus.row),
       startCol: Math.min(selection.anchor.col, selection.focus.col),
       endCol: Math.max(selection.anchor.col, selection.focus.col),
-    };
+    });
   };
 
   const notify = (row: number, col: number) => {
@@ -253,13 +299,24 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
     }
   };
 
+  // Only a merged run's drawn cell is on screen, and what it shows is every one of its columns' business.
   const bumpRevision = (row: number, col: number) => {
-    const id = getCellId(row, col);
-    revisions.set(id, (revisions.get(id) ?? 0) + 1);
-    notify(row, col);
+    const span = mergeSpanAt(row, col);
+    for (let c = span?.start ?? col; c <= (span?.end ?? col); c++) {
+      const id = getCellId(row, c);
+      revisions.set(id, (revisions.get(id) ?? 0) + 1);
+      notify(row, c);
+    }
   };
 
-  const bumpRevisions = (cells: Array<{ row: number; col: number }>) => {
+  const bumpRevisions = (touched: Array<{ row: number; col: number }>) => {
+    const cells = mergeResolver
+      ? touched.flatMap(({ row, col }) => {
+        const span = mergeSpanAt(row, col);
+        // The run's columns in `touched` each bring the first one along; a second bump of it costs nothing visible.
+        return span && col !== span.start ? [{ row, col: span.start }, { row, col }] : [{ row, col }];
+      })
+      : touched;
     // First bump all revisions
     cells.forEach(({ row, col }) => {
       const id = getCellId(row, col);
@@ -299,20 +356,21 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
     notifySelectionSubscribers();
   };
 
-  const isCellInBounds = (row: number, col: number, bounds: SelectionBounds): boolean => {
+  // `span`: the cell's merged run — it is in the rectangle when any of its columns is, and owns its outer edges.
+  const isCellInBounds = (row: number, col: number, bounds: SelectionBounds, span?: MergeSpan | null): boolean => {
     return (
       row >= bounds.startRow &&
       row <= bounds.endRow &&
-      col >= bounds.startCol &&
-      col <= bounds.endCol
+      (span?.end ?? col) >= bounds.startCol &&
+      (span?.start ?? col) <= bounds.endCol
     );
   };
 
-  const getRangeEdges = (row: number, col: number, bounds: SelectionBounds): RangeEdges => ({
+  const getRangeEdges = (row: number, col: number, bounds: SelectionBounds, span?: MergeSpan | null): RangeEdges => ({
     top: row === bounds.startRow,
     bottom: row === bounds.endRow,
-    left: col === bounds.startCol,
-    right: col === bounds.endCol,
+    left: (span?.start ?? col) <= bounds.startCol,
+    right: (span?.end ?? col) >= bounds.endCol,
   });
 
   /**
@@ -410,6 +468,24 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
       return fillPreview;
     },
 
+    getMergeSpan(row: number, col: number): MergeSpan | null {
+      return mergeSpanAt(row, col);
+    },
+
+    isOneCell(bounds: SelectionBounds | null): boolean {
+      if (!bounds || bounds.startRow !== bounds.endRow) return false;
+      if (bounds.startCol === bounds.endCol) return true;
+      const span = mergeSpanAt(bounds.startRow, bounds.startCol);
+      return span?.start === bounds.startCol && span.end === bounds.endCol;
+    },
+
+    setMergeResolver(resolver: ((rowData: any) => MergedColumns) | null): void {
+      if (resolver === mergeResolver) return;
+      forgetMerges();
+      mergeResolver = resolver;
+      forgetMerges();
+    },
+
 
     getClipboardMarker(): ClipboardMarker | null {
       return clipboardMarker;
@@ -424,7 +500,11 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
     },
 
     getSaveState(row: number, col: number): SaveStateType {
-      return saveStates.get(getCellId(row, col)) ?? null;
+      const span = mergeSpanAt(row, col);
+      if (!span) return saveStates.get(getCellId(row, col)) ?? null;
+      // A merged cell is saved column by column: a failed one shows before one still saving, that before a saved one.
+      const states = Array.from({ length: span.end - span.start + 1 }, (_, i) => saveStates.get(getCellId(row, span.start + i)) ?? null);
+      return states.find((s) => s === 'error') ?? states.find((s) => s === 'saving') ?? states.find((s) => s !== null) ?? null;
     },
 
     isNewRow(row: number): boolean {
@@ -478,24 +558,26 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
 
     getCellState(row: number, col: number): CellState {
       const bounds = this.getSelectionBounds();
-      const isInRange = bounds ? isCellInBounds(row, col, bounds) : false;
+      const span = mergeSpanAt(row, col);
+      const isInRange = bounds ? isCellInBounds(row, col, bounds, span) : false;
 
       const isSelected =
         selection.type === 'cell' &&
         selection.anchor?.row === row &&
-        selection.anchor?.col === col;
+        selection.anchor.col >= (span?.start ?? col) &&
+        selection.anchor.col <= (span?.end ?? col);
 
       // The fill preview is a RECTANGLE (Excel fills in four directions), so
       // containment is the same `isCellInBounds` test the selection uses and the
       // edges come from the same `getRangeEdges` helper. `fillEdges` was already
       // typed four-sided; it simply used to be told `left: true, right: true`,
       // which is only correct for a one-column strip.
-      const isFillPreview = !!fillPreview && isCellInBounds(row, col, fillPreview.bounds);
+      const isFillPreview = !!fillPreview && isCellInBounds(row, col, fillPreview.bounds, span);
       // The extension only — the cells that will actually be WRITTEN on release.
       const isFillTarget =
-        isFillPreview && !!fillPreview && !isCellInBounds(row, col, fillPreview.source);
+        isFillPreview && !!fillPreview && !isCellInBounds(row, col, fillPreview.source, span);
       const isFillClearing =
-        !!fillPreview && !!fillPreview.cleared && isCellInBounds(row, col, fillPreview.cleared);
+        !!fillPreview && !!fillPreview.cleared && isCellInBounds(row, col, fillPreview.cleared, span);
 
       // The drag nub. Computed HERE, not in `Cell.tsx`: it needs the whole
       // selection AND the column defs, both of which are already in this
@@ -505,7 +587,7 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
       const isFillOrigin =
         !!bounds &&
         row === bounds.endRow &&
-        col === bounds.endCol &&
+        (span?.end ?? col) === bounds.endCol &&
         !editingCell &&
         someColumnFillable(bounds);
 
@@ -514,13 +596,13 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
       // selection outline, so only the OUTER border of the marked block is
       // painted rather than a box around every cell in it.
       const isClipboardSource =
-        !!clipboardMarker && isCellInBounds(row, col, clipboardMarker.bounds);
+        !!clipboardMarker && isCellInBounds(row, col, clipboardMarker.bounds, span);
 
       return {
         value: this.getCellValue(row, col),
         isSelected,
         isInRange,
-        rangeEdges: isInRange && bounds ? getRangeEdges(row, col, bounds) : {},
+        rangeEdges: isInRange && bounds ? getRangeEdges(row, col, bounds, span) : {},
         isEditing: editingCell?.row === row && editingCell?.col === col,
         saveState: this.getSaveState(row, col),
         isNewRow: this.isNewRow(row),
@@ -528,11 +610,11 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
         isFillTarget,
         isFillClearing,
         isFillOrigin,
-        fillEdges: isFillPreview && fillPreview ? getRangeEdges(row, col, fillPreview.bounds) : {},
+        fillEdges: isFillPreview && fillPreview ? getRangeEdges(row, col, fillPreview.bounds, span) : {},
         isClipboardSource,
         clipboardEdges:
           isClipboardSource && clipboardMarker
-            ? getRangeEdges(row, col, clipboardMarker.bounds)
+            ? getRangeEdges(row, col, clipboardMarker.bounds, span)
             : {},
         clipboardMode: isClipboardSource && clipboardMarker ? clipboardMarker.mode : null,
         isHovered: hoveredCell?.row === row && hoveredCell?.col === col,
@@ -641,10 +723,13 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
     },
 
     beginUndoGroup(): void {
-      undoGroup = [];
+      // A merged cell written inside a paste opens a group within the paste's own: still one Ctrl+Z.
+      if (undoGroupDepth++ === 0) undoGroup = [];
     },
 
     endUndoGroup(): void {
+      undoGroupDepth = Math.max(0, undoGroupDepth - 1);
+      if (undoGroupDepth > 0) return;
       const group = undoGroup;
       undoGroup = null;
       if (group && group.length > 0) {
@@ -695,6 +780,8 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
       // A cell read-only for its ROW opens no editor, whatever path asked (double-click, Enter, Tab, a one-click
       // picker, a consumer calling the store): the one place every editor opening goes through (0.14.35). A whole
       // read-only column keeps its old rule — a custom `editor` still wins there.
+      // A merged cell has one editor, in its first column.
+      col = mergeSpanAt(row, col)?.start ?? col;
       const column = currentColumns[col];
       if (typeof column?.readOnly === 'function' && isCellReadOnly(column, rowDataMap.get(row), row)) return;
       const prev = editingCell;
@@ -762,6 +849,7 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
         repaintUnion(stale.bounds, null);
       }
       initializeData(data);
+      forgetMerges();
       newRowFlags.clear();
 
       // Bump all subscribed cells
@@ -791,6 +879,7 @@ export function createCellStore(initialData: any[], columns: ColumnDef[]): CellS
         if (w != null) widthsByData.set(col.data, w);
       });
       currentColumns = newColumns;
+      forgetMerges();
       columnWidths.clear();
       // The surplus is index-keyed and the indices have just moved. Dropped
       // rather than remapped: the column SET changed, so the distribution is

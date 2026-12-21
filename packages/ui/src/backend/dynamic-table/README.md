@@ -112,6 +112,7 @@ const MyTable = () => {
 | `defaultHiddenColumns` | `string[]` | `[]` | Array of column `data` values to hide by default |
 | `debug` | `boolean` | `false` | Enable debug mode with event log panel |
 | `uiConfig` | `TableUIConfig` | `{}` | UI visibility configuration (see below) |
+| `fitRowsToContent` | `boolean` | `false` | Offers the person a switch (⋯ menu, beside density) between one-line rows and rows that grow to fit their content, fitting by default; the columns with `wrap: true` wrap their text (see [Rows that fit their content](#rows-that-fit-their-content)) |
 
 ### Deprecated Props (Backward Compatible)
 
@@ -248,6 +249,8 @@ interface ColumnDef {
   type?: 'text' | 'numeric' | 'date' | 'dropdown' | 'boolean';
   readOnly?: boolean;              // Prevent editing
   sticky?: 'left' | 'right';       // Pin column to side
+  wrap?: boolean | number;         // With the table's fitRowsToContent: the text wraps, the row grows to it; a number = at most that many lines
+  fitContent?: boolean | { min?: number; max?: number }; // As wide as the column's longest text, following the data
   source?: any[];                  // Options for dropdown type
   renderer?: (value, rowData, col, rowIndex, colIndex) => ReactNode;
   editor?: (value, onChange, onSave, onCancel, rowData, col, rowIndex, colIndex) => ReactNode;
@@ -308,6 +311,75 @@ const columns = [
   { data: 'actions', title: '', sticky: 'right' } // Pinned to right
 ];
 ```
+
+### Rows that fit their content
+
+By default every row has the one height of the user's density and every cell is one line, cut with „…”. A table whose
+long texts must be read whole (a goods description of a thousand characters, its translation) sets `fitRowsToContent`
+and marks those columns `wrap`. The table then offers the person a switch in its ⋯ menu, below density: **Long text —
+One line / Fit to content** (keys `dynamicTable.rowFit.label` / `.line` / `.fit`; the heading's fallback is not „Row
+height” because that is density's fallback). Fitting is the default; the choice is remembered per person and per table (`tableId`) in
+localStorage, exactly like density (`fms.dt.rowFit:<user>:<tableId>`), and flipping it re-lays the rows out at once.
+A pane's settings menu (split view) offers the same choice; the expanded toolbar (`expandToolbarActions`) does not.
+
+```tsx
+<DynamicTable
+  fitRowsToContent
+  columns={[
+    { data: 'code', title: 'Code', width: 120 },
+    { data: 'description', title: 'Description', width: 240, wrap: true },
+  ]}
+  /* … */
+/>
+```
+
+- A row is as tall as its tallest cell and never shorter than the density's row height. Only the `wrap` columns wrap;
+  every other cell keeps its one line. A wrapped text keeps its own line breaks and wraps a line too long for the
+  column.
+- Rows stay virtualised: each mounted row is measured, and its height is kept under the row's id (`rowKeyColumn`, else
+  `idColumnName`), so a sort, a filter or a reload carries it with the row.
+- A row whose cell editor is open keeps its height until the edit ends, so typing never moves the rows below it; the
+  row is measured again with its new text after the save or the cancel.
+- The column header and the footer are not rows and do not change. Saved views store no row height.
+- A custom `renderer` keeps its one-line text marked with Tailwind's `truncate`: one line with „…” where the cell does
+  not wrap (no flag, or „One line”), wrapped in a wrapping cell. Text styled one-line by other means does not wrap.
+- With the switch at „One line” the table renders as one without the flag (its rows only keep `data-index`).
+- Off (the default), none of this applies: no switch, rows keep the fixed height, nothing is measured and no cell wraps,
+  even on a column that says `wrap`.
+
+`wrap: 2` shows at most two lines and ends a longer text with „…”, the whole of it on hover (0.14.63).
+
+## Columns as wide as their text (0.14.63)
+
+`fitContent: { min: 120, max: 280 }` makes a column as wide as its longest value needs on one line, between the two, and
+follows the data without mounting the grid anew. A width the person dragged stays. By default a table narrower than its
+container still stretches its columns to fill it; `uiConfig.stretchColumns: false` leaves them at their own widths, with
+the free space at the right, as in a spreadsheet.
+
+## Merged cells (0.14.63)
+
+`uiConfig.cellMerge` lets a person merge neighbouring cells of one row into one ("one rate for 20DC and 40DC"): select
+them, right-click, **Merge cells** / **Unmerge cells**. The host keeps which columns are merged and applies both:
+
+```tsx
+uiConfig={{
+  cellMerge: {
+    columnsOf: (row) => row.merges,                       // [['size20', 'size40']]
+    canMerge: (columns) => columns.every(isRateColumn),   // default: all editable and of one type
+    onMerge: (columns, rows) => setRows(/* the merge AND rows[i].value into every one of `columns`, in one step */),
+    onUnmerge: (rows) => setRows(/* drop rows[i].columns; the cells keep their value */),
+    onActionsChange: ({ merge, unmerge }) => …,           // for a button of your own (keep the focus: preventDefault on mousedown)
+  },
+}}
+```
+
+- **One value in every column.** Typing, paste, fill, Delete and undo write each merged column, so a total, an export or a
+  PDF that knows nothing of merges reads the right value. The merge keeps the first filled value from the left;
+  `rows[i].replaced` names the different ones it takes the place of, for a message.
+- **One cell** for the arrows, Tab, Enter and the selection. Two different values pasted onto it: the left one is written,
+  the other is counted as skipped.
+- **Neighbours only, within one row.** A view that hides or moves one of the columns shows those still side by side merged.
+  Rows cannot be merged: they sort, move and go on their own.
 
 ## Column quick filter (Excel AutoFilter)
 

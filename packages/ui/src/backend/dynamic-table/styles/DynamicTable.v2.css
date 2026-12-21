@@ -3193,3 +3193,24 @@
 .hot-appearance-v2 .hot-virtual-container .hot-table tbody tr[data-drop-edge="bottom"] > td {
   box-shadow: inset 0 -2px 0 var(--m3-accent);
 }
+
+/* fitRowsToContent (see the block at the end of DynamicTable.css): a `wrap` column's cell lets its text wrap. Out-
+   specifies the one-line rule for a cell's children above (`td.hot-cell > *:not(…):not(…)`), which a custom
+   renderer's root element falls under too. */
+.hot-appearance-v2 td.hot-cell.cell-wrap > *:not(.cell-comment-indicator):not(.cell-badge) {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+/* Sheet mode (`cellGrid`): the ⋯ column has the grid's own line at its left, so the pinned column's light divider beside
+   it read as a gap in the sheet. */
+.hot-appearance-v2.hot-container[data-cell-grid="true"] td.hot-actions-cell::after,
+.hot-appearance-v2.hot-container[data-cell-grid="true"] th.hot-actions-header::after,
+.hot-appearance-v2.hot-container[data-cell-grid="true"] th[data-actions-cell="true"]::after {
+  content: none;
+}
+/* …and a text of several lines keeps 3px off the lines above and below it. */
+.hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr[data-fit-row] > td.cell-wrap > .cell-content {
+  margin-block: 3px;
+}

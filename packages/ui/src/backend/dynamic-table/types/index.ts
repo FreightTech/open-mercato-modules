@@ -211,6 +211,23 @@ export interface ColumnDef {
   /** Render the cell text in the monospace (Geist Mono) face — refs, codes, dates, amounts. v2 design. */
   mono?: boolean;
   /**
+   * With the table's `fitRowsToContent`: this column's text wraps onto as many lines as it needs and the row grows to
+   * show all of it, instead of one line cut with „…”. Without `fitRowsToContent` it changes nothing. A custom
+   * `renderer` wraps only where its own markup lets the text wrap (no `truncate` / `nowrap` of its own).
+   *
+   * A number (0.14.63, GEPARD-1129 B8) is the most lines the text may take: `wrap: 2` shows two and ends a longer text
+   * with „…”, the whole of it on hover. A `renderer` that returns a plain string is cut the same way.
+   */
+  wrap?: boolean | number;
+  /**
+   * 0.14.63 (GEPARD-1129 B8) — the column is as wide as its longest text needs on one line, between `min` (default 80)
+   * and `max` px (default 360), and follows the data: no wider than what is written, no empty strip. A text longer than
+   * `max` is cut, or wraps with `wrap`. Read from the column's values, not its `renderer`; a width the person dragged
+   * stays. In a table narrower than its container the free space goes to the other columns — or stays empty, with
+   * `uiConfig.stretchColumns: false`.
+   */
+  fitContent?: boolean | { min?: number; max?: number };
+  /**
    * Render the cell value as a status pill (v2 design). Presentation-only —
    * the column's `type` still governs sort/filter/edit behaviour, so a status
    * column stays `type: 'dropdown'`/`'text'` and just *displays* as a badge.
@@ -312,7 +329,8 @@ export interface SortState {
 
 export interface ContextMenuState {
   isOpen: boolean;
-  position: { x: number; y: number };
+  /** Where the menu opens; `leftOf` — its right edge when there is no room to the right (default: `x`). */
+  position: { x: number; y: number; leftOf?: number };
   actions: ContextMenuAction[];
   type: 'column' | 'row' | 'cell' | null;
   index: number | null;
@@ -663,6 +681,43 @@ export interface ColumnGroup {
   columns: string[];
 }
 
+/** One row of a merge the person asked for (`CellMergeConfig.onMerge`). */
+export interface CellMergeRow {
+  rowIndex: number;
+  rowData: any;
+  /** The value the merged cell keeps: the first non-empty one from the left. */
+  value: unknown;
+  /** The other, different values it replaces — empty when nothing is lost. */
+  replaced: unknown[];
+}
+
+/** What the person can do with the selected cells now (`CellMergeConfig.onActionsChange`); absent = not offered. */
+export interface CellMergeActions {
+  merge?: () => void;
+  unmerge?: () => void;
+}
+
+/**
+ * Merged cells (`TableUIConfig.cellMerge`): neighbouring cells of one row that show and hold ONE value. The host keeps
+ * which columns are merged; the table draws them as one cell, offers "Merge cells" / "Unmerge cells" on a right-click,
+ * and writes every edit, paste, fill and clear of a merged cell to each of its columns, as one undo step.
+ */
+export interface CellMergeConfig {
+  /** The row's merges: lists of `ColumnDef.data` keys. A merge is drawn while its columns are neighbours in the view. */
+  columnsOf: (rowData: any) => ReadonlyArray<readonly string[]> | null | undefined;
+  /**
+   * The person merged these columns in these rows. The table writes nothing itself: put the merge and `value` (into
+   * every one of `columns`) in your data in one step, so that one undo takes both back.
+   */
+  onMerge: (columns: string[], rows: CellMergeRow[]) => void;
+  /** The person split these rows' merges (each row with the merges to remove). The cells keep their value. */
+  onUnmerge: (rows: Array<{ rowIndex: number; rowData: any; columns: string[][] }>) => void;
+  /** May these neighbouring columns be merged in this row? Default: all editable and of one `type`. */
+  canMerge?: (columns: string[], rowData: any) => boolean;
+  /** Called when what can be done with the selection changes — for a "Merge" button of the host's own. */
+  onActionsChange?: (actions: CellMergeActions) => void;
+}
+
 export interface TableUIConfig {
   /** Hide the entire toolbar (header with title, search, buttons) */
   hideToolbar?: boolean;
@@ -883,6 +938,14 @@ export interface TableUIConfig {
    * column in no group gets an empty cell. Omit (or pass an empty list) for no group row.
    */
   columnGroups?: ColumnGroup[];
+  /** 0.14.63 (GEPARD-1129 B9) — neighbouring cells of a row can be merged into one (see `CellMergeConfig`). */
+  cellMerge?: CellMergeConfig;
+  /**
+   * 0.14.63 (GEPARD-1129 B8) — a table narrower than its container stretches its columns to fill it (default). `false`
+   * leaves them at their own widths, as in a spreadsheet, with the free space at the right.
+   * @default true
+   */
+  stretchColumns?: boolean;
   /**
    * 0.14.58 (GEPARD-1129, sheet mode) — rows can be moved: a ⋮⋮ handle in the leading column (next to the checkbox,
    * which turns the column on even without selection). Drag it to another row, or focus it and press ↑ / ↓ to move
@@ -1192,6 +1255,13 @@ export interface DynamicTableProps {
   defaultHiddenColumns?: string[];
   /** Density of row padding (v2 design). */
   density?: 'sm' | 'md';
+  /**
+   * The table offers rows that fit their content, as a switch in its ⋯ menu beside density (one line / fit to
+   * content; remembered per person and table; fitting by default). Fitted, a row is as tall as its tallest cell, never
+   * shorter than the density's row height, so a long text in a `wrap` column is shown whole. Off by default: no
+   * switch, every row keeps the one fixed height and every cell stays on one line, exactly as before.
+   */
+  fitRowsToContent?: boolean;
   /** Zebra-stripe alternate rows with the secondary surface (v2 design). */
   striped?: boolean;
   /** Called with the selected row IDs whenever the v2 checkbox-column
