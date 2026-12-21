@@ -136,10 +136,10 @@ describe('DynamicTable — row selection is opt-in', () => {
 
 /**
  * 0.14.62 (GEPARD-1129 B20, p38 21.12): the offer sheet's "Usuń" is a `uiConfig.bulkActions` action that removes the
- * rows from the data. The bar stayed on "Zaznaczone: 1" for a row that was gone. A selected row that leaves the data
- * is no longer selected — unless the table pages, where a selection spans pages.
+ * rows from the data. The bar stayed on "Zaznaczone: 1" for a row that was gone. With `selectionFollowsData` a selected
+ * row that leaves the data is no longer selected — unless the table pages, where a selection spans pages.
  */
-function RemovingHarness(props: Record<string, unknown>) {
+function RemovingHarness({ follows = true, ...props }: Record<string, unknown>) {
   const tableRef = React.useRef<HTMLDivElement | null>(null)
   const [data, setData] = React.useState(() => [...makeRows(), { id: '3', client: 'Gamma', amount: 400 }])
   const remove = (ids: string[]) => setData((rows) => rows.filter((r) => !ids.includes(r.id)))
@@ -148,7 +148,7 @@ function RemovingHarness(props: Record<string, unknown>) {
     { locale: 'en', dict: {} },
     React.createElement(DynamicTable as any, {
       data, columns, tableRef, rowHeaders: true, height: 400,
-      uiConfig: { bulkActions: [
+      uiConfig: { selectionFollowsData: follows, bulkActions: [
         { id: 'remove', label: 'Remove', onClick: remove },
         { id: 'remove-one', label: 'Remove one', onClick: (ids: string[]) => remove(ids.slice(0, 1)) },
         { id: 'keep', label: 'Keep', onClick: jest.fn() },
@@ -201,5 +201,23 @@ describe('DynamicTable — a selected row that leaves the data (B20)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
     expect(bulkBar()!.textContent).toContain('1 selected')
     expect(onSelectionChange).toHaveBeenLastCalledWith(['2'])
+  })
+
+  // CHECK of #97 (p34 21.12): gt-fms's TeczkaTable and others search their own rows and pass what is left as `data`; the
+  // copy-teczka and invoice wizards start with every line ticked. A search must not untick the lines it hides.
+  it('without `selectionFollowsData` rows filtered out of the data and back stay selected, nothing is reported', () => {
+    const onSelectionChange = jest.fn()
+    const all = makeRows()
+    const table = (data: unknown[]) => React.createElement(I18nProvider as any, { locale: 'en', dict: {} },
+      React.createElement(DynamicTable as any, { data, columns, tableRef: { current: null }, rowHeaders: true, rowSelection: true, height: 400, onSelectionChange }))
+    const { rerender } = render(table(all))
+    rowCheckboxes().forEach((box) => fireEvent.click(box))
+    expect(rowCheckboxes().every((c) => c.checked)).toBe(true)
+    onSelectionChange.mockClear()
+    rerender(table(all.slice(0, 1)))
+    expect(rowCheckboxes()).toHaveLength(1)
+    rerender(table(all))
+    expect(rowCheckboxes().map((c) => c.checked)).toEqual(all.map(() => true))
+    expect(onSelectionChange).not.toHaveBeenCalled()
   })
 })

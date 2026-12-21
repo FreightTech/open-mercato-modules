@@ -908,6 +908,14 @@ export interface TableUIConfig {
    */
   bulkActions?: BulkActionConfig[];
   /**
+   * 0.14.62 (GEPARD-1129 B20) — a selected row that leaves `data` is no longer selected, however it was removed (a bulk
+   * action, the row's menu, undo). Only for a table that always passes ALL its rows: one that filters or searches its
+   * rows itself passes fewer of them, and a search would untick every row it hides. Ignored with `pagination`.
+   *
+   * @default false
+   */
+  selectionFollowsData?: boolean;
+  /**
    * Virtualize COLUMNS in addition to rows.
    *
    * Default FALSE — opt-in per table, because it changes rendering for 56
