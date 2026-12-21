@@ -303,8 +303,9 @@ th[data-has-selected-cell="true"] {
    RANGE SELECTION STYLES
    ============================================ */
 
-/* Cells in range - blue background */
-td[data-in-range="true"] {
+/* Cells in range - blue background. Not a range of ONE cell (a click): it keeps its own fill and takes only the frame.
+   `:where` keeps the specificity as it was. */
+td[data-in-range="true"]:where(:not([data-range-top="true"][data-range-bottom="true"][data-range-left="true"][data-range-right="true"])) {
     background: var(--m3-secondary-container) !important;
 }
 

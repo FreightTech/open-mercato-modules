@@ -61,7 +61,7 @@
 
    Rows are separated by a 1px rule on the row itself (DynamicTable.v2.css,
    "ROWS AND HEADER"), inside the row height; cells carry no gap borders.
-   The editor fills the row's content box: row − 1px rule − 2 × inset.
+   The editor IS the cell (owner 21.12): no inset, the cell's side padding, the line = row − 1px rule − the 1px above it.
    ═════════════════════════════════════════════════════════════════════════ */
 
 /* ───────────────────────────────────────────────────────────────────────────
@@ -100,10 +100,10 @@
   --dt-badge-font-size: var(--text-label-semibold-xs, 0.75rem);
   --dt-badge-line-height: var(--text-label-semibold-xs--line-height, 1rem);
 
-  --dt-editor-inset-y: 3px;
-  --dt-editor-inset-x: 6px;
-  --dt-editor-pad-x: 14px;
-  --dt-editor-line-height: 27px;
+  --dt-editor-inset-y: 0px;
+  --dt-editor-inset-x: 0px;
+  --dt-editor-pad-x: var(--dt-cell-pad-x);
+  --dt-editor-line-height: 32px;
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
@@ -143,10 +143,10 @@
   --dt-badge-font-size: var(--text-label-semibold-xs, 0.75rem);
   --dt-badge-line-height: var(--text-label-semibold-xs--line-height, 1rem);
 
-  --dt-editor-inset-y: 4px;
-  --dt-editor-inset-x: 6px;
-  --dt-editor-pad-x: 14px;
-  --dt-editor-line-height: 35px;
+  --dt-editor-inset-y: 0px;
+  --dt-editor-inset-x: 0px;
+  --dt-editor-pad-x: var(--dt-cell-pad-x);
+  --dt-editor-line-height: 42px;
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
@@ -185,10 +185,10 @@
   --dt-badge-font-size: var(--text-label-semibold-xs, 0.75rem);
   --dt-badge-line-height: var(--text-label-semibold-xs--line-height, 1rem);
 
-  --dt-editor-inset-y: 4px;
-  --dt-editor-inset-x: 6px;
-  --dt-editor-pad-x: 14px;
-  --dt-editor-line-height: 39px;
+  --dt-editor-inset-y: 0px;
+  --dt-editor-inset-x: 0px;
+  --dt-editor-pad-x: var(--dt-cell-pad-x);
+  --dt-editor-line-height: 46px;
 }
 
 
@@ -312,7 +312,8 @@
   left: var(--dt-editor-inset-x);
   width: calc(100% - 2 * var(--dt-editor-inset-x));
   height: calc(100% - 2 * var(--dt-editor-inset-y));
-  padding: 0 var(--dt-editor-pad-x);
+  /* 1px over the line: the text stands on the very pixels the value stood on (without it 1px higher). */
+  padding: 1px var(--dt-editor-pad-x) 0;
   line-height: var(--dt-editor-line-height);
 }
 
