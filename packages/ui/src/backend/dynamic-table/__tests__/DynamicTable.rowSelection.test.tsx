@@ -133,3 +133,73 @@ describe('DynamicTable — row selection is opt-in', () => {
     expect(document.querySelector('.hot-row-cancel-btn')).toBeNull()
   })
 })
+
+/**
+ * 0.14.62 (GEPARD-1129 B20, p38 21.12): the offer sheet's "Usuń" is a `uiConfig.bulkActions` action that removes the
+ * rows from the data. The bar stayed on "Zaznaczone: 1" for a row that was gone. A selected row that leaves the data
+ * is no longer selected — unless the table pages, where a selection spans pages.
+ */
+function RemovingHarness(props: Record<string, unknown>) {
+  const tableRef = React.useRef<HTMLDivElement | null>(null)
+  const [data, setData] = React.useState(() => [...makeRows(), { id: '3', client: 'Gamma', amount: 400 }])
+  const remove = (ids: string[]) => setData((rows) => rows.filter((r) => !ids.includes(r.id)))
+  return React.createElement(
+    I18nProvider as any,
+    { locale: 'en', dict: {} },
+    React.createElement(DynamicTable as any, {
+      data, columns, tableRef, rowHeaders: true, height: 400,
+      uiConfig: { bulkActions: [
+        { id: 'remove', label: 'Remove', onClick: remove },
+        { id: 'remove-one', label: 'Remove one', onClick: (ids: string[]) => remove(ids.slice(0, 1)) },
+        { id: 'keep', label: 'Keep', onClick: jest.fn() },
+      ] },
+      ...props,
+    }),
+  )
+}
+
+describe('DynamicTable — a selected row that leaves the data (B20)', () => {
+  it('a bulk action that removes the selected row closes the bar and reports an empty selection', () => {
+    const onSelectionChange = jest.fn()
+    render(React.createElement(RemovingHarness, { onSelectionChange }))
+    fireEvent.click(rowCheckboxes()[1])
+    expect(bulkBar()!.textContent).toContain('1 selected')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(rowCheckboxes()).toHaveLength(2)
+    expect(bulkBar()).toBeNull()
+    expect(onSelectionChange).toHaveBeenLastCalledWith([])
+    // The next tick selects from zero: one row, one selected.
+    fireEvent.click(rowCheckboxes()[0])
+    expect(bulkBar()!.textContent).toContain('1 selected')
+  })
+
+  it('of two selected rows, removing one keeps the other selected', () => {
+    const onSelectionChange = jest.fn()
+    render(React.createElement(RemovingHarness, { onSelectionChange }))
+    fireEvent.click(rowCheckboxes()[0])
+    fireEvent.click(rowCheckboxes()[2])
+    expect(bulkBar()!.textContent).toContain('2 selected')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove one' }))
+    expect(rowCheckboxes()).toHaveLength(2)
+    expect(bulkBar()!.textContent).toContain('1 selected')
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['3'])
+    expect(rowCheckboxes().map((c) => c.checked)).toEqual([false, true])
+  })
+
+  it('an action that keeps the rows keeps the selection', () => {
+    render(React.createElement(RemovingHarness))
+    fireEvent.click(rowCheckboxes()[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }))
+    expect(bulkBar()!.textContent).toContain('1 selected')
+    expect(rowCheckboxes()[0].checked).toBe(true)
+  })
+
+  it('a paged table keeps a selected row that is not on the current page', () => {
+    const onSelectionChange = jest.fn()
+    render(React.createElement(RemovingHarness, { onSelectionChange, pagination: { page: 1, pageSize: 2, total: 3, totalPages: 2, onPageChange: jest.fn() } }))
+    fireEvent.click(rowCheckboxes()[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(bulkBar()!.textContent).toContain('1 selected')
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['2'])
+  })
+})
