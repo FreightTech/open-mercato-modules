@@ -50,7 +50,9 @@ const RowHeaderCell: React.FC<RowHeaderCellProps> = memo(
         // The whole cell, checkbox included, is where a row is picked up; the hook starts the drag only past 4 px.
         onPointerDown={movable ? (e) => moveHandle!.onPointerDown(e, row) : undefined}
         data-row-move={movable ? 'true' : undefined}
-        title={movable ? moveHandle!.label : undefined}
+        // 0.14.62 (GEPARD-1129 B20, p38 21.12): no `title` on the cell — the browser's tooltip opened under the pointer,
+        // over the checkbox and the first cell of the row below. The grip on hover and the grab cursor say it moves;
+        // the label stays for assistive tech, on the checkbox (or the row number).
         style={{
           width: rowHeaderWidth,
           flexBasis: rowHeaderWidth,
@@ -83,10 +85,11 @@ const RowHeaderCell: React.FC<RowHeaderCellProps> = memo(
             onDoubleClick={(e) => e.stopPropagation()}
             onKeyDown={movable ? (e) => moveHandle!.onKeyDown(e, row) : undefined}
             aria-label={selectLabel}
+            aria-description={movable ? moveHandle!.label : undefined}
             aria-keyshortcuts={movable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           />
         ) : movable ? (
-          <span className="hot-row-number">{row + 1}</span>
+          <span className="hot-row-number" aria-description={moveHandle!.label}>{row + 1}</span>
         ) : (
           row + 1
         )}

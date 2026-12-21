@@ -278,7 +278,9 @@ describe('uiConfig.onRowMove', () => {
   it('makes the leading cell of every row the handle, even without selection — and draws no ⋮⋮ button (owner 20.12)', () => {
     render(harness({ uiConfig: { onRowMove: jest.fn() } }))
     expect(handles()).toHaveLength(rows.length)
-    expect(handles()[0].getAttribute('title')).toBe('Move row')
+    // 0.14.62 (B20): no browser tooltip on the cell (it covered the row below); the label is the row number's description.
+    expect(handles()[0].getAttribute('title')).toBeNull()
+    expect(handles()[0].querySelector('.hot-row-number')!.getAttribute('aria-description')).toBe('Move row')
     expect(document.querySelectorAll('.hot-row-move, button.hot-row-move')).toHaveLength(0)
     expect(document.querySelectorAll('td.hot-row-header input.hot-row-select')).toHaveLength(0)
   })
@@ -290,6 +292,8 @@ describe('uiConfig.onRowMove', () => {
     expect(cell.querySelector('input.hot-row-select')).not.toBeNull()
     expect(cell.querySelectorAll('button')).toHaveLength(0)
     expect(checkbox(1).getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowUp Alt+ArrowDown')
+    expect(cell.getAttribute('title')).toBeNull()
+    expect(checkbox(1).getAttribute('aria-description')).toBe('Move row')
   })
 
   it('Alt+↑ / Alt+↓ on the checkbox move the row by one, never past either end; plain arrows do not', () => {

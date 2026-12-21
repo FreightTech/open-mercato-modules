@@ -758,6 +758,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     onRowMove,
     bulkBarPlacement = 'header',
     bulkActions,
+    selectionFollowsData = false,
     hideExportButton = false,
     exportFileName,
     enableColumnVirtualization = false,
@@ -1639,6 +1640,22 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       .map((id) => String(id)),
     [data, selectionColumnName]
   );
+  // 0.14.62 (GEPARD-1129 B20, p38 21.12): a selected row that leaves the data — deleted by a `uiConfig.bulkActions`
+  // action, which the table does not await as it does `onBulkDelete` — is no longer selected, so the bar does not stay
+  // on "Selected: 1" for a row that is gone. Opt-in (`uiConfig.selectionFollowsData`): many tables search and filter
+  // their own rows and pass what is left as `data`, and there a search must untick nothing. A paged table keeps its
+  // selection too: it can span pages.
+  useEffect(() => {
+    if (!selectionFollowsData || pagination) return;
+    setSelectedRowIds((prev) => {
+      if (prev.size === 0) return prev;
+      const present = new Set(pageRowIds);
+      const next = new Set(Array.from(prev).filter((id) => present.has(id)));
+      if (next.size === prev.size) return prev;
+      onSelectionChange?.(Array.from(next));
+      return next;
+    });
+  }, [pageRowIds, pagination, selectionFollowsData, onSelectionChange]);
   const allSelected = pageRowIds.length > 0 && pageRowIds.every((id) => selectedRowIds.has(id));
   const someSelected = !allSelected && pageRowIds.some((id) => selectedRowIds.has(id));
   const handleToggleRowSelect = useCallback((rowId: string) => {
