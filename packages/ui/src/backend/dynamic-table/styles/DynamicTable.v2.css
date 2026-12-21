@@ -751,8 +751,10 @@
   color: var(--m3-on-surface) !important;
 }
 
-/* Cell / range selection (v2) — match the row-selected look: a flat pale-blue
-   fill with NO border outline. `box-shadow: none !important` strips the base
+/* Cell / range selection (v2). ONE selected cell (keyboard, or a click = a 1×1
+   range) — owner 21.12 (GEPARD-1129): a straight 2px frame along the cell's
+   edge, no rounding, nothing outside the cell, no fill of its own. SEVERAL cells — a
+   flat pale-blue fill, square corners. `box-shadow: none !important` strips the base
    navy inset borders (cell + every range-edge variant); background-color
    (longhand) keeps the inter-row gap intact. `background-clip: padding-box
    !important` is required because the base `td[data-in-range]` rule uses the
@@ -762,16 +764,20 @@
 .hot-appearance-v2 td[data-in-range="true"] {
   box-shadow: none !important;
   background-clip: padding-box !important;
+  border-radius: 0 !important;
 }
-/* Plain (un-annotated) selected cells get the soft blue-50 fill (Figma Frame
-   142) — same as the new/add row in LIGHT, lighter than the blue-100
+.hot-appearance-v2 td[data-cell-selected="true"]:not([data-in-range="true"]),
+.hot-appearance-v2 td[data-in-range="true"][data-range-top="true"][data-range-bottom="true"][data-range-left="true"][data-range-right="true"] {
+  box-shadow: inset 0 0 0 2px var(--m3-accent) !important;
+}
+/* Plain (un-annotated) cells of a multi-cell range get the soft blue-50 fill (Figma
+   Frame 142) — same as the new/add row in LIGHT, lighter than the blue-100
    checkbox-selected row.
    `--range-v2-fill` rather than `--row-v2-new` directly: in DARK the new-row
    mirror (#14233A) sat within a couple of steps of the #1E293B row hover, so a
    multi-cell selection read as row banding instead of as a selection (ledger
    row 1.28). The token carries the per-theme answer; light is unchanged. */
-.hot-appearance-v2 td[data-cell-selected="true"]:not([class*="cell-color-"]),
-.hot-appearance-v2 td[data-in-range="true"]:not([class*="cell-color-"]) {
+.hot-appearance-v2 td[data-in-range="true"]:not([class*="cell-color-"]):where(:not([data-range-top="true"][data-range-bottom="true"][data-range-left="true"][data-range-right="true"])) {
   background-color: var(--range-v2-fill, var(--m3-primary-container)) !important;
 }
 /* Drag-selected cell range — a 1px dotted #3B82F6 outline on the OUTER edges of
@@ -877,12 +883,11 @@
    color and show the selection as an inset ring layered over it instead.
    Selectors carry the full container prefix on the row-range variants so they
    beat the base !important selection backgrounds. */
-/* CELL-range / single-cell selection: the fill is UNIFIED — annotated cells show
+/* CELL-range selection: the fill is UNIFIED — annotated cells show
    the same pale-blue selection fill as the rest (their colour returns on
    deselect) so a mixed-colour range reads as one block, not a patchwork. The
-   dotted range outline marks the selection. */
-.hot-appearance-v2 td.hot-cell[data-cell-selected="true"][class*="cell-color-"],
-.hot-appearance-v2 td.hot-cell[data-in-range="true"][class*="cell-color-"] {
+   dotted range outline marks the selection. One selected cell keeps its colour under the frame. */
+.hot-appearance-v2 td.hot-cell[data-in-range="true"][class*="cell-color-"]:where(:not([data-range-top="true"][data-range-bottom="true"][data-range-left="true"][data-range-right="true"])) {
   background-color: var(--m3-primary-container) !important;
 }
 /* ROW-level (checkbox / row-range) selection — coloured cells take the SAME
@@ -898,22 +903,6 @@
      corner rules don't exclude row selection), which would otherwise notch the
      flat uniform highlight. */
   border-radius: 0 !important;
-}
-
-/* Round the outer corners of the selection. The range-edge attributes mark
-   each boundary cell; a single selected cell carries all four, so it rounds on
-   every corner, while a multi-cell range only rounds its four outer corners. */
-.hot-appearance-v2 td[data-range-top="true"][data-range-left="true"] {
-  border-top-left-radius: var(--m3-shape-sm) !important;
-}
-.hot-appearance-v2 td[data-range-top="true"][data-range-right="true"] {
-  border-top-right-radius: var(--m3-shape-sm) !important;
-}
-.hot-appearance-v2 td[data-range-bottom="true"][data-range-left="true"] {
-  border-bottom-left-radius: var(--m3-shape-sm) !important;
-}
-.hot-appearance-v2 td[data-range-bottom="true"][data-range-right="true"] {
-  border-bottom-right-radius: var(--m3-shape-sm) !important;
 }
 
 /* Hovered cell — round its corners (6px) so the per-cell hover fill reads as
@@ -934,52 +923,39 @@
   background-clip: padding-box !important;
 }
 
-/* Cell edit mode (v2) — the base editor draws a square, navy 2px inset border
-   (--hot-selection-color → --primary-v2). Re-skin it to a rounded, BLUE
-   (--selection-v2 #3B82F6) input that echoes the hover/row-pill rounding. The
-   editing cell drops its overflow:hidden (via :has) so the rounded corners
-   aren't clipped square by the cell box. */
+/* Cell edit mode (v2) — owner 21.12 (GEPARD-1129): one types IN the cell. The editor is the whole cell, square, with the
+   selected cell's own 2px frame and nothing drawn inside it; the text stands where the value stood — the cell's side
+   padding, its alignment, centred on the row. The editing cell drops its overflow:hidden (via :has) for an editor that
+   grows past the cell on purpose (the offer sheet's places). */
 .hot-appearance-v2 .hot-cell:has(> .hot-cell-editor),
 .hot-appearance-v2 .hot-cell:has(> .hot-boolean-editor-wrapper) {
   overflow: visible;
 }
 .hot-appearance-v2 .hot-cell-editor,
 .hot-appearance-v2 .hot-boolean-editor-wrapper {
-  /* `sm` — the density floor's ceiling — so the editor pill matches the row
-     pill and the hovered-cell pill exactly. */
-  border-radius: var(--m3-shape-sm);
+  border-radius: 0;
   background: var(--background-v2);
-  /* Focus is TEAL and INSET. Teal because tokens.v2.css defines it as the
-     interaction-affirmative colour and every primitives-v2 control focuses
-     teal; inset because an outward halo on a grid cell is clipped by its
-     neighbours. Outward halos are only for controls with clearance. */
-  box-shadow: var(--m3-focus-ring-inset);
+  box-shadow: inset 0 0 0 2px var(--m3-accent);
+  /* As the value is shown: left unless the column says otherwise (below) — the numeric editor's own `right` too. */
+  text-align: left;
 }
-/* The text editor is a <textarea> that, in the base, fills the whole cell
-   (top/left:0, width/height:100%, padding:8px 12px). Figma Frame 142 draws it
-   as an inset white pill so the pale-blue new-row fill reads as a gap around
-   it. Inset 4px top/bottom + 6px sides, drop the vertical padding, and set the
-   line-height to the full inset height (md row 44px → 40px cell → 32px editor)
-   so the single line's line-box fills the box and the glyph stays vertically
-   centered. */
+/* Single-line editors: no vertical padding (an <input> centres its own line; the <textarea> by its line-height, below). */
+.hot-appearance-v2 input.hot-cell-editor,
 .hot-appearance-v2 textarea.hot-cell-editor {
-  top: 4px;
-  left: 6px;
-  width: calc(100% - 12px);
-  height: calc(100% - 8px);
-  padding: 0 14px;
-  line-height: 32px;
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: var(--dt-editor-pad-x, 8px);
 }
-
-/* ── Default (tight 32px) density — fit the editable controls to the short row ──
-   The select pill and cell editor above are dimensioned for the md (44px) row
-   (the editor's line-height:32px = "md row 44px → 40px cell → 32px editor"). A
-   table that doesn't set `density` renders 32px rows (a 24px content box), so
-   the editor would overflow and stretch the row (default-state targets/finance
-   grids). Compact it to the 32px row: a 24px editor line-box centers cleanly. Scoped to `:not([data-density])`
-   so the sm/md tables (which set the attribute) keep their Figma sizing. */
-.hot-appearance-v2:not([data-density]) textarea.hot-cell-editor {
-  line-height: 24px;
+.hot-appearance-v2 textarea.hot-cell-editor {
+  padding-right: var(--dt-editor-pad-x, 8px);
+  /* The row without a density level: 32px − its 2 × 2px gap. */
+  line-height: 28px;
+}
+.hot-appearance-v2 .hot-cell.cell-align-right .hot-cell-editor {
+  text-align: right;
+}
+.hot-appearance-v2 .hot-cell.cell-align-center .hot-cell-editor {
+  text-align: center;
 }
 
 /* Annotated / commented cell (`.cell-color-*`) — the base CSS paints a flat,
@@ -3033,6 +3009,11 @@
 /* Grid lines (mockup A2b: 1px #D4D4D8 = --m3-outline): one line right of and under every body cell, a left edge on
    the first column; no row gap, no rule on the row itself (the cells draw it). Rows are SHEET_ROW_HEIGHT (30 px,
    set in JS for the virtualiser); the cell is centred in it with no vertical padding, 7px each side. */
+/* Its editor: the cell inside its lines (30 − 1, and the 1px over the text — density.css), the values' 7px sides. */
+.hot-appearance-v2.hot-container[data-cell-grid="true"] {
+  --dt-editor-pad-x: 7px;
+  --dt-editor-line-height: 28px;
+}
 .hot-appearance-v2.hot-container[data-cell-grid="true"] .hot-virtual-container .hot-table tbody tr {
   border-bottom: none;
 }
