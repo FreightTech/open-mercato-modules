@@ -114,6 +114,24 @@ export function useRowRangeState(row: number): RowRangeState {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 
+/**
+ * `fitRowsToContent` — whether a cell of this row has its editor open. Only a fitted row asks (`enabled`); any other
+ * row neither subscribes nor re-renders, so the default grid does exactly what it did.
+ */
+export function useRowEditing(row: number, enabled: boolean): boolean {
+  const store = useCellStore();
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => (enabled ? store.subscribeToEditing(onStoreChange) : () => {}),
+    [store, enabled]
+  );
+  const getSnapshot = useCallback(
+    (): boolean => enabled && store.getEditingCell()?.row === row,
+    [store, row, enabled]
+  );
+  const getServerSnapshot = useCallback((): boolean => false, []);
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
 // ============================================
 // DRAG HANDLING HOOK
 // ============================================
@@ -267,7 +285,7 @@ function isBlankValue(value: unknown): boolean {
  * queries the DOM, per the range-operation contract.
  */
 export function findDataEdge(
-  store: Pick<CellStore, 'getCellValue' | 'getRowCount'>,
+  store: Pick<CellStore, 'getCellValue' | 'getRowCount'> & Partial<Pick<CellStore, 'getMergeSpan'>>,
   from: CellCoord,
   colCount: number,
   key: string,
@@ -278,7 +296,9 @@ export function findDataEdge(
   const blank = (r: number, c: number) => isBlankValue(store.getCellValue(r, c));
 
   let { row, col } = from;
-  if (!inside(row + dRow, col + dCol)) return { row, col };
+  // Out of a merged cell from its far side, or the first step would stay inside it.
+  if (dCol !== 0) col = sideOf(store, from, dCol);
+  if (!inside(row + dRow, col + dCol)) return from;
 
   const crossingBlankRun = blank(row + dRow, col + dCol);
   row += dRow;
@@ -292,12 +312,19 @@ export function findDataEdge(
   return { row, col };
 }
 
+/** The column a step in this direction leaves a cell from: a merged cell is left from its far side, in one step. */
+function sideOf(store: Partial<Pick<CellStore, 'getMergeSpan'>>, at: CellCoord, dCol: number): number {
+  const span = store.getMergeSpan?.(at.row, at.col);
+  if (!span || dCol === 0) return at.col;
+  return dCol > 0 ? span.end : span.start;
+}
+
 /** One clamped step from `from` in the arrow's direction. */
-function stepOne(from: CellCoord, rowCount: number, colCount: number, key: string): CellCoord {
+function stepOne(store: CellStore, from: CellCoord, rowCount: number, colCount: number, key: string): CellCoord {
   const { dRow, dCol } = arrowDelta(key);
   return {
     row: Math.min(rowCount - 1, Math.max(0, from.row + dRow)),
-    col: Math.min(colCount - 1, Math.max(0, from.col + dCol)),
+    col: Math.min(colCount - 1, Math.max(0, sideOf(store, from, dCol) + dCol)),
   };
 }
 
@@ -355,7 +382,7 @@ export function useKeyboardNavigation(
       // Enter to start editing (when not already editing)
       // Note: Shift+Enter is reserved for row-action shortcuts (e.g., open detail view)
       if (e.key === 'Enter' && !e.shiftKey && !editing && bounds) {
-        if (bounds.startRow === bounds.endRow && bounds.startCol === bounds.endCol) {
+        if (store.isOneCell(bounds)) {
           e.preventDefault();
           // A column that mounts no editor is a NO-OP, never an edit session.
           // Without this guard the store reports an editing cell that renders
@@ -399,7 +426,7 @@ export function useKeyboardNavigation(
         if (editing) {
           currentRow = editing.row;
           currentCol = editing.col;
-        } else if (bounds && bounds.startRow === bounds.endRow && bounds.startCol === bounds.endCol) {
+        } else if (bounds && store.isOneCell(bounds)) {
           currentRow = bounds.startRow;
           currentCol = bounds.startCol;
         } else {
@@ -415,7 +442,7 @@ export function useKeyboardNavigation(
 
         const rowCount = store.getRowCount();
         const totalCells = rowCount * colCount;
-        let nextCol = currentCol + direction;
+        let nextCol = sideOf(store, { row: currentRow, col: currentCol }, direction) + direction;
         let nextRow = currentRow;
         let checked = 0;
 
@@ -541,7 +568,7 @@ export function useKeyboardNavigation(
           }
           const next = jumpToEdge
             ? findDataEdge(store, focus, colCount, e.key)
-            : stepOne(focus, rowCount, colCount, e.key);
+            : stepOne(store, focus, rowCount, colCount, e.key);
           if (next.row === focus.row && next.col === focus.col) return;
           store.setSelection({
             // Row/column-header selections keep their shape while extending:
@@ -569,7 +596,7 @@ export function useKeyboardNavigation(
           selection.type === 'colRange' ? bounds.startRow : (selection.focus?.row ?? bounds.startRow)));
         const currentCol = Math.min(colCount - 1, Math.max(0,
           selection.type === 'rowRange' ? bounds.startCol : (selection.focus?.col ?? bounds.startCol)));
-        const isRange = bounds.startRow !== bounds.endRow || bounds.startCol !== bounds.endCol;
+        const isRange = !store.isOneCell(bounds);
         let nextRow = currentRow;
         let nextCol = currentCol;
 
@@ -578,9 +605,9 @@ export function useKeyboardNavigation(
           nextRow = edge.row;
           nextCol = edge.col;
         } else if (e.key === 'ArrowLeft') {
-          nextCol = Math.max(0, currentCol - 1);
+          nextCol = Math.max(0, sideOf(store, { row: currentRow, col: currentCol }, -1) - 1);
         } else if (e.key === 'ArrowRight') {
-          nextCol = Math.min(colCount - 1, currentCol + 1);
+          nextCol = Math.min(colCount - 1, sideOf(store, { row: currentRow, col: currentCol }, 1) + 1);
         } else if (e.key === 'ArrowUp') {
           if (currentRow === 0 && siblingTableRefs?.prev?.current) {
             // At first row — move to previous sibling table (select last row)
@@ -841,7 +868,7 @@ export function useRowActionShortcuts(
       // Only fire with a single-cell selection
       const bounds = store.getSelectionBounds();
       if (!bounds) return false;
-      if (bounds.startRow !== bounds.endRow || bounds.startCol !== bounds.endCol) return false;
+      if (!store.isOneCell(bounds)) return false;
 
       const rowIndex = bounds.startRow;
 

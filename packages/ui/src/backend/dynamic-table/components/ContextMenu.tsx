@@ -18,7 +18,7 @@ export interface ContextMenuAction {
 
 interface ContextMenuProps {
   isOpen: boolean;
-  position: { x: number; y: number };
+  position: { x: number; y: number; leftOf?: number };
   actions: ContextMenuAction[];
   onClose: () => void;
   onActionClick: (actionId: string) => void;
@@ -72,7 +72,7 @@ const ContextMenu: React.FC<ContextMenuProps> = ({
     let y = position.y;
 
     if (x + rect.width > viewportWidth - margin) {
-      x = Math.max(margin, position.x - rect.width);
+      x = Math.max(margin, (position.leftOf ?? position.x) - rect.width);
     }
 
     if (y + rect.height > viewportHeight - margin) {

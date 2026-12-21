@@ -86,4 +86,21 @@ describe('ContextMenu (selection menu)', () => {
     fireEvent.mouseDown(menu)
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  // GEPARD-1129 B4: the ⋯ menu lay over the ⋯ of the next rows — a click meant for row 3 ran row 2's first action.
+  it('opens to the left of `leftOf` when there is no room to the right, so it covers nothing under the button', () => {
+    const rect = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 160, height: 90 } as DOMRect)
+    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1000 })
+    const left = (position: { x: number; y: number; leftOf?: number }) => {
+      const { container, unmount } = renderMenu({ position })
+      const at = parseInt((container.querySelector('.context-menu') as HTMLElement).style.left, 10)
+      unmount()
+      return at
+    }
+    // The button is 960–984: the menu ends at 956, left of it. With room on the right it opens there, as before.
+    expect(left({ x: 984, y: 100, leftOf: 956 })).toBe(956 - 160)
+    expect(left({ x: 984, y: 100 })).toBe(984 - 160)
+    expect(left({ x: 500, y: 100, leftOf: 476 })).toBe(500)
+    rect.mockRestore()
+  })
 })

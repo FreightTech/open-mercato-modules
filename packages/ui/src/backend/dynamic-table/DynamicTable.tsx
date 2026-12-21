@@ -13,7 +13,7 @@ import React, {
   useContext,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useVirtualizer, measureElement as measureVirtualElement } from '@tanstack/react-virtual';
 import { CONTENT_MAX_HEIGHT, DynamicTableSizingContext, type DynamicTableHeight } from './sizing';
 import { DynamicTableDefaultsContext } from './defaults';
 
@@ -47,7 +47,7 @@ import { getPinnedColumnIndices } from './utils/columnWindow';
 import { computeColumnFill } from './utils/columnFill';
 import { columnOpensOnClick } from './utils/pickerColumn';
 import { isCellReadOnly, isColumnReadOnly } from './utils/readOnly';
-import { useDensityPreference } from './hooks/useDensityPreference';
+import { useDensityPreference, useRowFitPreference } from './hooks/useDensityPreference';
 import { useOwnBaseView } from './hooks/useOwnBaseView';
 import { useRowReorder, dropEdgeFor } from './hooks/useRowReorder';
 import { ViewChangedButton } from './components/ViewChangedButton';
@@ -66,6 +66,7 @@ import {
   FilterChangeEvent,
   PaginationProps,
   ContextMenuAction,
+  CellMergeActions,
   SavedFilter,
   TableUIConfig,
   LoadFilterSuggestions,
@@ -101,6 +102,8 @@ import { buildFormulaColumnDefs, isFormulaColumnKey } from './utils/formulaColum
 import { fieldMetaFromColumns } from './formula/check';
 import type { FormulaColumnRef } from './formula/types';
 import { badgeFitWidth, recordBadgeFit, planBadgeWidths } from './utils/badgeAutoFit';
+import { fitContentRange, fitContentWidth, textMeasurer } from './utils/fitContent';
+import { mergedValue } from './utils/cellMerge';
 import type { GroupRule, AggregationRule, AggregateResult, VisualRow as VisualRowType } from './types/grouping';
 
 import { useGrouping, computeAggregates } from './hooks/useGrouping';
@@ -159,6 +162,8 @@ const EMPTY_GROUP_RULES: GroupRule[] = [];
 // Built-in action ids for the drag-selection context menu (handled internally
 // in DynamicTable, not dispatched to consumer cellActions handlers).
 const SELECTION_COPY_ID = '__cellsel_copy';
+const SELECTION_MERGE_ID = '__cellsel_merge';
+const SELECTION_UNMERGE_ID = '__cellsel_unmerge';
 const SELECTION_ANNOTATE_ID = '__cellsel_annotate';
 
 /** Input types that are buttons/toggles, not places a caret can sit. */
@@ -279,6 +284,19 @@ export interface DynamicTableProps {
   density?: 'sm' | 'md';
   /** Zebra-stripe alternate rows with the secondary surface (v2 design). */
   striped?: boolean;
+  /**
+   * The table OFFERS rows that fit their content, as a switch the person flips in the table's ⋯ menu beside density
+   * („Long text: One line / Fit to content”; remembered per person and table, like density). Fitting is the default
+   * until the person chooses otherwise. Fitted, each row is measured and is as tall as its tallest cell, never shorter
+   * than the density's row height, so a long text in a `wrap` column (`ColumnDef.wrap`) is shown whole. Off by default:
+   * no switch, every row keeps the one fixed height and every cell stays on one line, exactly as before.
+   *
+   * What holds with it on: rows are positioned by their measured heights (the virtualiser measures each mounted row
+   * and keys the height by the row's id, so a sort or a filter carries a row's height with it); a row whose cell
+   * editor is open keeps its height until the edit ends, so typing never moves the rows below; the column header and
+   * the footer are separate from the rows and do not change.
+   */
+  fitRowsToContent?: boolean;
   /** Called with the selected row IDs whenever the v2 checkbox-column selection changes. */
   onSelectionChange?: (selectedIds: string[]) => void;
   /**
@@ -596,6 +614,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   tableId,
   density,
   striped = false,
+  fitRowsToContent = false,
   onSelectionChange,
   onBulkDelete,
   onExportAll,
@@ -755,6 +774,8 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     cellGrid = false,
     plainHeaders = false,
     columnGroups,
+    cellMerge,
+    stretchColumns = true,
     onRowMove,
     bulkBarPlacement = 'header',
     bulkActions,
@@ -790,6 +811,10 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   // `comfortable` is the default and matches today's rendering exactly, so a
   // user who never opens the picker sees no change at all.
   const { density: densityLevel } = useDensityPreference(densityLevelOverride, tableId);
+  // `fitRowsToContent` OFFERS the person a switch (the ⋯ menu, beside density): rows that fit their content, the
+  // default, or one line. `fitRows` is what the table does now. A table that does not offer it is always one line.
+  const { mode: rowFitMode } = useRowFitPreference(tableId, fitRowsToContent);
+  const fitRows = fitRowsToContent && rowFitMode === 'fit';
   // NOTE the distinct attribute name. `data-density` is the LEGACY developer
   // prop ('sm' | 'md'), and `DynamicTable.v2.css` carries rules keyed on
   // `:not([data-density])` that define part of today's DEFAULT rendering —
@@ -1371,6 +1396,18 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     storeRef.current = createCellStore(data, cols);
   }
   const store = storeRef.current;
+  // Merged cells: the rows below are drawn from it, so it is set before them, not in an effect.
+  store.setMergeResolver(cellMerge?.columnsOf ?? null);
+  // A host may keep its merges beside the rows: when only they change, the rows are the same objects and nothing else
+  // would draw them again.
+  const mergesDrawn = cellMerge ? JSON.stringify(data.map((row) => (row == null ? null : cellMerge.columnsOf(row) ?? null))) : '';
+  const mergesWere = useRef(mergesDrawn);
+  useLayoutEffect(() => {
+    if (mergesWere.current === mergesDrawn) return;
+    mergesWere.current = mergesDrawn;
+    store.setSelection(store.getSelection());
+    store.bumpStoreRevision();
+  }, [mergesDrawn, store]);
 
   // -------------------- GROUPING --------------------
   // `totalRows` is not optional in practice: without it EVERY subtotal is
@@ -1736,6 +1773,34 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     }
   }, [onBulkDelete, selectedRowIds, clearSelection]);
 
+  // `fitRows` — a measured row's height is cached under the ROW'S ID, not its position, so a sort, a filter
+  // or a reload carries each row's height with it instead of handing row 3's height to whatever row is now third.
+  // Group header and summary rows are never measured (fixed height) and keep keys of their own. Off, the key stays
+  // the virtualiser's default (the index), exactly as before.
+  const getRowItemKey = useCallback(
+    (index: number): string | number => {
+      if (isGrouped) {
+        const vr = groupingResult.visualRows![index];
+        if (!vr) return index;
+        if (vr.type === 'groupHeader') return `gh:${vr.groupKey}`;
+        if (vr.type === 'groupSummary') return `gs:${vr.groupKey}`;
+        const id = data[vr.dataIndex]?.[selectionColumnName];
+        return id == null ? `di:${vr.dataIndex}` : `r:${String(id)}`;
+      }
+      const id = store.getRowData(index)?.[selectionColumnName];
+      return id == null ? index : `r:${String(id)}`;
+    },
+    // `storeRevision` — the store reorders rows in place (a sort), so the key at an index changes with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isGrouped, groupingResult.visualRows, data, store, selectionColumnName, storeRevision],
+  );
+  // A row is never shorter than the density's row height, whatever the measurement says — a row caught detached or
+  // mid-layout reads 0 px, and stacking the next rows on a 0 px row would overlap them.
+  const measureRowElement = useCallback(
+    (element: Element, entry: ResizeObserverEntry | undefined, instance: Parameters<typeof measureVirtualElement>[2]) =>
+      Math.max(dataRowHeight, measureVirtualElement(element, entry, instance)),
+    [dataRowHeight],
+  );
   const rowVirtualizer = useVirtualizer({
     count: virtualizerCount,
     getScrollElement: () => tableRef?.current,
@@ -1743,7 +1808,23 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     // with the rest of the rows (same pill height + inter-row gap).
     estimateSize: () => dataRowHeight,
     overscan: 10,
+    ...(fitRows ? { getItemKey: getRowItemKey, measureElement: measureRowElement } : {}),
   });
+
+  // `measure()` empties the virtualiser's size cache. With fitted rows that alone would put every MOUNTED row back
+  // at the estimate until it happened to resize (a mounted row is measured when it mounts and when its box changes,
+  // not when the cache is emptied), so the mounted rows are measured again at once.
+  // `getVirtualItems()` first: `measure()` only empties the cache and the virtualiser recomputes the rows' places
+  // lazily, so a row measured straight after it is compared with its OLD place's size, reads as unchanged and is
+  // dropped — and the next recompute then falls back to the estimate (seen in Chrome: 301 px rows stacked 34 px apart).
+  const remeasureRows = useCallback(() => {
+    rowVirtualizer.measure();
+    if (!fitRows) return;
+    rowVirtualizer.getVirtualItems();
+    tableRef?.current
+      ?.querySelectorAll<HTMLElement>('tbody > tr[data-fit-row][data-index]')
+      .forEach((el) => rowVirtualizer.measureElement(el));
+  }, [rowVirtualizer, fitRows, tableRef]);
 
   // Row height is the one density value CSS cannot own (rows are absolutely
   // positioned by the virtualiser, which caches item sizes), so a density
@@ -1751,18 +1832,18 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   // timer below is for the fullscreen re-parent, which genuinely needs the DOM
   // to settle; using it here would paint one frame of overlapping rows.
   useLayoutEffect(() => {
-    rowVirtualizer.measure();
+    remeasureRows();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataRowHeight]);
+  }, [dataRowHeight, fitRows]);
 
   // Re-measure when fullscreen state or row density changes
   useEffect(() => {
     // Small delay to ensure DOM is ready after fullscreen transition
     const timer = setTimeout(() => {
-      rowVirtualizer.measure();
+      remeasureRows();
     }, 50);
     return () => clearTimeout(timer);
-  }, [isFullscreen, dataRowHeight, rowVirtualizer]);
+  }, [isFullscreen, dataRowHeight, remeasureRows]);
 
   const virtualRows = rowVirtualizer.getVirtualItems();
 
@@ -2019,7 +2100,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     e.preventDefault();
     e.stopPropagation();
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setContextMenu({ isOpen: true, position: { x: rect.right, y: rect.bottom + 4 }, actions, type: 'row', index: rowIndex });
+    // With no room to the right it opens to the left of the ⋯ column, never over it: opened from the button's right edge
+    // it lay on the next rows' ⋯, and a click meant for row 3's ⋯ ran row 2's first action (GEPARD-1129 B4).
+    setContextMenu({ isOpen: true, position: { x: rect.right, y: rect.bottom + 4, leftOf: rect.left - 4 }, actions, type: 'row', index: rowIndex });
   }, [rowActions, store]);
   // Latest-callback ref so the resize handlers (created here) can persist widths
   // via the persistence hook, which is set up later in the body (it needs the
@@ -2079,8 +2162,10 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         rigid.add(idx);
       }
     });
+    // `stretchColumns: false` — free space stays empty at the right, as in a spreadsheet; a few px too many still fit.
+    const free = el.clientWidth - cols.reduce((sum, _, idx) => sum + store.getBaseColumnWidth(idx), furnitureWidth);
     store.setColumnStretch(
-      computeColumnFill({
+      !stretchColumns && free >= 0 ? new Map() : computeColumnFill({
         widths: cols.map((_, idx) => store.getBaseColumnWidth(idx)),
         rigid,
         noShrink: new Set(cols.flatMap((col, idx) => (badgeFitRef.current.has(col.data) ? [idx] : []))),
@@ -2088,7 +2173,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         containerWidth: el.clientWidth,
       }),
     );
-  }, [cols, store, frozenColumns, furnitureWidth, tableRef]);
+  }, [cols, store, frozenColumns, furnitureWidth, tableRef, stretchColumns]);
 
   useLayoutEffect(() => {
     applyColumnFill();
@@ -2830,7 +2915,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
 
     // Check if there's a multi-cell selection — must read BEFORE handleMouseDown resets it
     const bounds = store.getSelectionBounds();
-    const isMultiCell = bounds && (bounds.startRow !== bounds.endRow || bounds.startCol !== bounds.endCol);
+    const isMultiCell = bounds && !store.isOneCell(bounds);
 
     if (isMultiCell && bounds) {
       const bulkCells = collectBulkCells(bounds);
@@ -3052,9 +3137,11 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       const box = el.getBoundingClientRect();
       const geo = columnVirtualizer.geometry;
       const x = box.left + (geo.starts[bounds.endCol] ?? 0) - el.scrollLeft;
-      const y = box.top + bounds.endRow * dataRowHeight - el.scrollTop;
+      // Fitted rows have heights of their own: the row's measured place, not index × row height.
+      const fitted = fitRows ? rowVirtualizer.measurementsCache[bounds.endRow] : undefined;
+      const y = box.top + (fitted ? fitted.start : bounds.endRow * dataRowHeight) - el.scrollTop;
       const width = store.getColumnWidth(bounds.endCol);
-      return new DOMRect(x, y, width, dataRowHeight);
+      return new DOMRect(x, y, width, fitted ? fitted.size : dataRowHeight);
     })();
     const firstRowData = store.getRowData(bounds.startRow);
     const firstCol = cols[bounds.startCol];
@@ -3062,7 +3149,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     const firstTarget = resolveCommentTarget(firstRowData, firstCol);
     if (!firstTarget.entityType || !firstTarget.rowId) return;
 
-    const isMultiCell = bounds.startRow !== bounds.endRow || bounds.startCol !== bounds.endCol;
+    const isMultiCell = !store.isOneCell(bounds);
     if (isMultiCell) {
       const bulkCells = collectBulkCells(bounds);
       if (bulkCells.length > 1) {
@@ -3094,7 +3181,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         bounds.startCol,
       ),
     });
-  }, [enableComments, commentsEntityType, store, cols, resolveCommentTarget, collectBulkCells, annotations, columnVirtualizer, dataRowHeight, commentRowKey]);
+  }, [enableComments, commentsEntityType, store, cols, resolveCommentTarget, collectBulkCells, annotations, columnVirtualizer, dataRowHeight, commentRowKey, fitRows, rowVirtualizer]);
 
   // After a drag finishes on a multi-cell range, commit the outline.
   //
@@ -3107,7 +3194,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   const handleMouseUpWithMenu = useCallback(() => {
     handleMouseUp();
     const bounds = store.getSelectionBounds();
-    const isRange = !!bounds && (bounds.startRow !== bounds.endRow || bounds.startCol !== bounds.endCol);
+    const isRange = !!bounds && !store.isOneCell(bounds);
     if (isRange) applyRangePhase('committed');
   }, [handleMouseUp, store, applyRangePhase]);
 
@@ -3305,6 +3392,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     if (r.notCoercible) parts.push(t('dynamicTable.write.rejectedNotCoercible', '{count} wrong type', { count: r.notCoercible }));
     if (r.notInSource) parts.push(t('dynamicTable.write.rejectedNotInSource', '{count} not an allowed value', { count: r.notInSource }));
     if (r.required) parts.push(t('dynamicTable.write.rejectedRequired', '{count} required', { count: r.required }));
+    if (r.merged) parts.push(t('dynamicTable.write.rejectedMerged', '{count} more values for a merged cell', { count: r.merged }));
     if (r.outOfRange) parts.push(t('dynamicTable.write.rejectedOutOfRange', '{count} outside the table', { count: r.outOfRange }));
     flash(
       t('dynamicTable.write.partial', 'Updated {written} cells; skipped {skipped} ({reasons})', {
@@ -3724,6 +3812,68 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     flash(t('dynamicTable.undo.redone', 'Redone'), 'info');
   }, [store, applyUndoEntry, t]);
 
+  // ---- Merged cells (`uiConfig.cellMerge`) ----
+  // What the selection allows now: neighbouring cells of one or more rows → merged row by row; a merged cell → split.
+  const cellMergeRef = useRef(cellMerge);
+  cellMergeRef.current = cellMerge;
+  const selectionMergeActions = useCallback((): CellMergeActions => {
+    const config = cellMergeRef.current;
+    const bounds = store.getSelectionBounds();
+    const { type } = store.getSelection();
+    if (!config || !bounds || (type !== 'range' && type !== 'cell')) return {};
+    const rows = Array.from({ length: bounds.endRow - bounds.startRow + 1 }, (_, i) => bounds.startRow + i)
+      .map((rowIndex) => ({ rowIndex, rowData: store.getRowData(rowIndex) }))
+      .filter(({ rowData }) => rowData != null);
+    const inRange = cols.slice(bounds.startCol, bounds.endCol + 1);
+    const keys = inRange.map((c) => c.data);
+    const spansOf = (rowIndex: number) => {
+      const spans = new Map<number, string[]>();
+      for (let c = bounds.startCol; c <= bounds.endCol; c++) {
+        const span = store.getMergeSpan(rowIndex, c);
+        if (span) spans.set(span.start, cols.slice(span.start, span.end + 1).map((x) => x.data));
+      }
+      return [...spans.values()];
+    };
+    const mergeable = keys.length < 2 ? [] : rows.filter(({ rowIndex, rowData }) => {
+      const first = store.getMergeSpan(rowIndex, bounds.startCol);
+      if (first && first.start === bounds.startCol && first.end === bounds.endCol) return false;
+      return config.canMerge
+        ? config.canMerge(keys, rowData)
+        : inRange.every((c) => !isCellReadOnly(c, rowData, rowIndex) && (c.type ?? 'text') === (inRange[0].type ?? 'text'));
+    });
+    const merged = rows.map((row) => ({ ...row, columns: spansOf(row.rowIndex) })).filter((row) => row.columns.length > 0);
+    return {
+      ...(mergeable.length > 0 ? {
+        merge: () => config.onMerge(keys, mergeable.map(({ rowIndex, rowData }) => ({ rowIndex, rowData, ...mergedValue(keys.map((key) => rowData[key])) }))),
+      } : {}),
+      ...(merged.length > 0 ? { unmerge: () => config.onUnmerge(merged) } : {}),
+    };
+  }, [store, cols]);
+  const offersMergeActions = !!cellMerge?.onActionsChange;
+  const mergeActionsNow = useRef(selectionMergeActions);
+  mergeActionsNow.current = selectionMergeActions;
+  // Told once per change, whatever else re-renders: a host that keeps the actions in its state renders on every call, and
+  // one that builds its columns while rendering would otherwise be told again for ever.
+  const mergeActionsTold = useRef('falsefalse');
+  useEffect(() => {
+    if (!offersMergeActions) return;
+    const tell = () => {
+      const now = mergeActionsNow.current();
+      const state = `${!!now.merge}${!!now.unmerge}`;
+      if (state === mergeActionsTold.current) return;
+      mergeActionsTold.current = state;
+      // The actions read the selection when they are used, not when they were offered.
+      cellMergeRef.current?.onActionsChange?.({
+        ...(now.merge ? { merge: () => mergeActionsNow.current().merge?.() } : {}),
+        ...(now.unmerge ? { unmerge: () => mergeActionsNow.current().unmerge?.() } : {}),
+      });
+    };
+    tell();
+    // The rows too: a merge just made is in them a moment after it is drawn.
+    const stop = [store.subscribeToSelection(tell), store.subscribeToStore(tell)];
+    return () => stop.forEach((off) => off());
+  }, [offersMergeActions, store, mergesDrawn]);
+
   // Intercept the built-in selection actions; defer everything else to the
   // normal cell/row/column dispatch.
   const handleMenuActionClick = useCallback((actionId: string) => {
@@ -3731,8 +3881,10 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     // it (the dialog needs the visible context); it's cleared on dialog close.
     if (actionId === SELECTION_COPY_ID) { copySelectionToClipboard(); setContextMenu(null); clearSelectionAnimated(); return; }
     if (actionId === SELECTION_ANNOTATE_ID) { openAnnotateForSelection(); setContextMenu(null); return; }
+    if (actionId === SELECTION_MERGE_ID) { setContextMenu(null); selectionMergeActions().merge?.(); store.focusTable(); return; }
+    if (actionId === SELECTION_UNMERGE_ID) { setContextMenu(null); selectionMergeActions().unmerge?.(); store.focusTable(); return; }
     handleContextMenuAction(actionId);
-  }, [copySelectionToClipboard, openAnnotateForSelection, handleContextMenuAction, clearSelectionAnimated]);
+  }, [copySelectionToClipboard, openAnnotateForSelection, handleContextMenuAction, clearSelectionAnimated, selectionMergeActions, store]);
 
   // Right-click on a cell ALWAYS opens the context menu — even on a single cell
   // (the drag-end menu in handleMouseUpWithMenu only fires for multi-cell ranges).
@@ -3758,10 +3910,13 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     if (enableComments && commentsEntityType) {
       actions.push({ id: SELECTION_ANNOTATE_ID, label: t('dynamicTable.cellMenu.annotate', 'Comment / colour') });
     }
+    const mergeActions = selectionMergeActions();
+    if (mergeActions.merge) actions.push({ id: SELECTION_MERGE_ID, label: t('dynamicTable.cellMenu.merge', 'Merge cells') });
+    if (mergeActions.unmerge) actions.push({ id: SELECTION_UNMERGE_ID, label: t('dynamicTable.cellMenu.unmerge', 'Unmerge cells') });
     if (cellActions) actions.push(...cellActions(rowData, col, rowIndex, colIndex));
     e.preventDefault();
     setContextMenu({ isOpen: true, position: { x: e.clientX, y: e.clientY }, actions, type: 'cell', index: rowIndex, colIndex });
-  }, [cellActions, store, cols, enableComments, commentsEntityType, t]);
+  }, [cellActions, store, cols, enableComments, commentsEntityType, t, selectionMergeActions]);
 
   // Stable identity so CellCommentDialog's outside-click listener isn't churned
   // (re-added with a delay) on every parent render — otherwise the first click
@@ -3861,7 +4016,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         flash(t('dynamicTable.cell.readOnlyCell', 'This cell is read-only'), 'info');
         return;
       }
-      if (b && b.startRow === b.endRow && b.startCol === b.endCol && !columnMountsEditor(cols[b.startCol])) {
+      if (b && store.isOneCell(b) && !columnMountsEditor(cols[b.startCol])) {
         e.preventDefault();
         flash(
           t('dynamicTable.cell.readOnlyColumn', '"{column}" is read-only', {
@@ -4003,6 +4158,19 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       setStoreRevision(prev => prev + 1);
     });
   }, [store]);
+
+  // `fitContent` columns: as wide as their longest text, following the data. Before the paint, so an edit and the new
+  // width show together. A column the person sized by hand keeps their width.
+  useLayoutEffect(() => {
+    if (!cols.some((col) => col.fitContent)) return;
+    const measure = textMeasurer(tableRef.current?.querySelector('tbody td.hot-cell') ?? null);
+    cols.forEach((col, idx) => {
+      const range = fitContentRange(col);
+      if (!range || userResizedColsRef.current.has(idx)) return;
+      const width = fitContentWidth(data.map((row) => row?.[col.data]), range, measure);
+      if (width !== store.getBaseColumnWidth(idx)) store.setColumnWidth(idx, width);
+    });
+  }, [data, cols, store, tableRef, storeRevision]);
 
   // Auto-fit badge columns to their widest badge. Unlike text (which ellipses),
   // status/type pills must never be clipped — so the column grows to fit the
@@ -4294,6 +4462,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       onExport={hideExportButton ? undefined : handleExportAll}
       exportDisabled={isExportingAll}
       showDensity={!hideDensityControl && !displayHost}
+      showRowFit={fitRowsToContent && !displayHost}
       densityTableKey={tableId}
       onFullscreen={enableFullscreen && !isFullscreen ? handleEnterFullscreen : undefined}
       extras={toolbarOverflowExtras}
@@ -4557,6 +4726,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       data-readonly-style={readOnlyStyle}
       data-density={density || undefined}
       {...densityAttribute}
+      data-fit-rows={fitRows ? 'true' : undefined}
       data-striped={effectiveStriped ? 'true' : undefined}
       // 0.14.58 (sheet mode) — spreadsheet grid lines, blank empties; the row drag in progress.
       data-cell-grid={cellGrid ? 'true' : undefined}
@@ -4611,7 +4781,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       {hideToolbar && displayHost && (
         <div className="hot-pane-float-actions" data-pane-float-actions="">
           {customizeViewButton}
-          <TableSettingsMenu densityTableKey={tableId} toggles={displayToggles} showDensity={!hideDensityControl} />
+          <TableSettingsMenu densityTableKey={tableId} toggles={displayToggles} showDensity={!hideDensityControl} showRowFit={fitRowsToContent} />
           <ToolbarOverflow showDensity={false} extras={toolbarOverflowExtras} />
         </div>
       )}
@@ -4727,7 +4897,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
               <>
               {customizeViewButton}
               {displayHost && (
-                <TableSettingsMenu densityTableKey={tableId} toggles={displayToggles} showDensity={!hideDensityControl} />
+                <TableSettingsMenu densityTableKey={tableId} toggles={displayToggles} showDensity={!hideDensityControl} showRowFit={fitRowsToContent} />
               )}
               {!tableMenuApart && tableMenu('more')}
               </>
@@ -5041,7 +5211,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                     // dataRow — use dataIndex for the store
                     return (
                       <VirtualRow
-                        key={`dr-${vr.dataIndex}`}
+                        // fitted rows: one element per ROW (the virtualiser's id key), so an element never shows another
+                        // row of the same height unmeasured after a sort — see the non-grouped rows below
+                        key={fitRows ? String(virtualItem.key) : `dr-${vr.dataIndex}`}
                         rowIndex={vr.dataIndex}
                         columns={cols}
                         virtualRow={virtualItem}
@@ -5073,6 +5245,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                         onToggleRowSelect={handleToggleRowSelect}
                         compiledFormats={compiledFormats}
                         columnWindow={columnVirtualizer}
+                        measureRef={fitRows ? rowVirtualizer.measureElement : undefined}
+                        minRowHeight={dataRowHeight}
+                        fitOffered={fitRowsToContent}
                       />
                     );
                   }
@@ -5080,7 +5255,11 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                   // Not grouped — standard rendering
                   return (
                     <VirtualRow
-                      key={virtualItem.index}
+                      // Fitted rows are keyed by the ROW (the virtualiser's id key), not by the slot. Keyed by slot, a sort
+                      // left an element showing another row of the same height: its box did not change, so nothing
+                      // measured it, and the new row sat at the estimate — rows overlapped (seen in Chrome on 268 lines).
+                      // Keyed by row, an element appears with its row and is measured as it mounts.
+                      key={fitRows ? String(virtualItem.key) : virtualItem.index}
                       rowIndex={virtualItem.index}
                       columns={cols}
                       virtualRow={virtualItem}
@@ -5115,6 +5294,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                       moveHandle={rowMoveHandle}
                       isMoveSource={rowDrag?.from === virtualItem.index}
                       dropEdge={dropEdgeFor(rowDrag, virtualItem.index, data.length)}
+                      measureRef={fitRows ? rowVirtualizer.measureElement : undefined}
+                      minRowHeight={dataRowHeight}
+                      fitOffered={fitRowsToContent}
                     />
                   );
                 })}

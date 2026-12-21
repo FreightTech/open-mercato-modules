@@ -21,8 +21,16 @@ export interface CellProps {
   ariaColIndex?: number;
   stickyLeft?: number;
   stickyRight?: number;
+  /** A merged cell (`uiConfig.cellMerge`): the last column it covers, and the width of all of them together. */
+  mergedTo?: number;
+  mergedWidth?: number;
   /** True for the rightmost pinned column — carries the float-edge shadow. */
   frozenRightEdge?: boolean;
+  /**
+   * `fitRowsToContent` + `ColumnDef.wrap`: the text wraps onto as many lines as it needs (the row grows to it) instead
+   * of one line cut with „…”. VirtualRow decides it; a cell of an unfitted row never wraps.
+   */
+  wrap?: boolean;
   onCellSave: (row: number, col: number, newValue: any, clearEditing?: boolean) => void;
   onCellContextMenu?: (e: React.MouseEvent, row: number, col: number) => void;
   annotationColor?: string | null;
@@ -115,7 +123,7 @@ function CommentCountIndicator({ count, tasks = 0, openTasks = 0 }: { count: num
   );
 }
 
-const Cell: React.FC<CellProps> = memo(({ row, col, colConfig, ariaColIndex, stickyLeft, stickyRight, frozenRightEdge, onCellSave, onCellContextMenu, annotationColor, commentCount, commentTasks, commentOpenTasks, commentsEnabled, colorAbove, colorBelow, colorLeft, colorRight, compiledFormats }) => {
+const Cell: React.FC<CellProps> = memo(({ row, col, colConfig, ariaColIndex, stickyLeft, stickyRight, mergedTo, mergedWidth, frozenRightEdge, wrap, onCellSave, onCellContextMenu, annotationColor, commentCount, commentTasks, commentOpenTasks, commentsEnabled, colorAbove, colorBelow, colorLeft, colorRight, compiledFormats }) => {
   const store = useCellStore();
   const state = useCellState(row, col);
   const inputRef = useRef<any>(null);
@@ -187,15 +195,19 @@ const Cell: React.FC<CellProps> = memo(({ row, col, colConfig, ariaColIndex, sti
     }
   }, [state.isEditing]);
 
-  const minColWidth = colConfig.width || 100;
+  const cellWidth = mergedWidth ?? (colConfig.width || 100);
+  // `wrap: 2` — at most that many lines: the class cuts, the variable says after how many.
+  const wrapLines = wrap && typeof colConfig.wrap === 'number' && colConfig.wrap > 0 ? Math.floor(colConfig.wrap) : null;
   const style: React.CSSProperties = {
-    width: colConfig.width || 100,
-    flexBasis: colConfig.width || 100,
-    minWidth: minColWidth,
+    width: cellWidth,
+    flexBasis: cellWidth,
+    minWidth: cellWidth,
     flexShrink: 0,
     flexGrow: 0,
     position: 'relative',
   };
+
+  if (wrapLines) (style as Record<string, unknown>)['--dt-wrap-lines'] = wrapLines;
 
   if (stickyLeft !== undefined) {
     style.position = 'sticky';
@@ -265,11 +277,13 @@ const Cell: React.FC<CellProps> = memo(({ row, col, colConfig, ariaColIndex, sti
 
   return (
     <td
-      className={`hot-cell ${cellReadOnly ? 'read-only' : ''} ${conditionalClassName} ${annotationColor ? `cell-color-${annotationColor}` : ''} ${alignClass} ${monoClass} ${selectClass}`.replace(/\s+/g, ' ').trim()}
+      className={`hot-cell ${cellReadOnly ? 'read-only' : ''} ${conditionalClassName} ${annotationColor ? `cell-color-${annotationColor}` : ''} ${alignClass} ${monoClass} ${selectClass} ${wrap ? 'cell-wrap' : ''} ${wrapLines ? 'cell-wrap-lines' : ''}`.replace(/\s+/g, ' ').trim()}
       style={style}
       data-row={row}
       data-col={col}
       aria-colindex={ariaColIndex}
+      aria-colspan={mergedTo !== undefined ? mergedTo - col + 1 : undefined}
+      data-merged-to={mergedTo}
       data-cell-selected={state.isSelected}
       data-cell-editing={state.isEditing || undefined}
       data-in-range={state.isInRange}
@@ -308,7 +322,7 @@ const Cell: React.FC<CellProps> = memo(({ row, col, colConfig, ariaColIndex, sti
           col,
           inputRef
         )
-        : hasCustomRenderer
+        : hasCustomRenderer && !(wrapLines && typeof renderedValue === 'string')
           ? renderedValue
           : <span className="cell-content" title={typeof cellValue === 'string' ? cellValue : undefined}>{renderedValue}</span>}
       {/* B9 — the ghost affordance. Same element, same geometry and the same
