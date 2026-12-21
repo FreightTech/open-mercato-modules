@@ -13,6 +13,38 @@ export function flash(message: string, type: FlashKind = 'info') {
   window.dispatchEvent(evt)
 }
 
+/**
+ * One message on screen, however many times the box is mounted. An app mounts it in the layout around every page and
+ * again in the backend shell, and each drew every message: two boxes one over the other, and a red one had to be closed
+ * twice (GEPARD-1129 F6). Every box follows the messages; the one mounted first draws them. When it goes (another
+ * layout), it hands what it still shows to the others — a box mounted in the same commit was not listening yet when the
+ * first one read a message from the address — and the next one draws it. A message closed in one is closed in all.
+ */
+const mounted: symbol[] = []
+const watchers = new Set<() => void>()
+const DISMISSED_EVENT = 'flash:dismissed'
+
+function useDrawsMessages(handOver: () => void): boolean {
+  const [id] = React.useState(() => Symbol('flash-messages'))
+  const handOverRef = React.useRef(handOver)
+  handOverRef.current = handOver
+  React.useLayoutEffect(() => {
+    mounted.push(id)
+    watchers.forEach((tell) => tell())
+    return () => {
+      const drew = mounted[0] === id
+      mounted.splice(mounted.indexOf(id), 1)
+      watchers.forEach((tell) => tell())
+      if (drew) handOverRef.current()
+    }
+  }, [id])
+  return React.useSyncExternalStore(
+    React.useCallback((tell: () => void) => { watchers.add(tell); return () => { watchers.delete(tell) } }, []),
+    () => mounted[0] === id,
+    () => false,
+  )
+}
+
 type HistoryMethod = History['pushState']
 
 function useLocationKey() {
@@ -88,6 +120,12 @@ function useLocationKey() {
 function FlashMessagesInner() {
   const [msg, setMsg] = React.useState<string | null>(null)
   const [kind, setKind] = React.useState<FlashKind>('info')
+  // What it shows, handed to the box that draws next when this one goes.
+  const open = React.useRef<{ msg: string | null; kind: FlashKind }>({ msg: null, kind: 'info' })
+  open.current = { msg, kind }
+  const drawsMessages = useDrawsMessages(() => {
+    if (open.current.msg) flash(open.current.msg, open.current.kind)
+  })
   const locationKey = useLocationKey()
   const dismissTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -118,21 +156,7 @@ function FlashMessagesInner() {
     }
   }, [clearDismissTimer])
 
-  // Read flash from URL on any navigation change (client-side too)
-  React.useEffect(() => {
-    if (typeof window === 'undefined') return
-    const url = new URL(window.location.href)
-    const message = url.searchParams.get('flash')
-    const type = (url.searchParams.get('type') as FlashKind | null) || 'success'
-    if (message) {
-      showFlash(message, type)
-      url.searchParams.delete('flash')
-      url.searchParams.delete('type')
-      window.history.replaceState({}, '', url.toString())
-    }
-  }, [locationKey, showFlash])
-
-  // Listen for programmatic flash events
+  // Listen for programmatic flash events — before the URL is read below, which sends one
   React.useEffect(() => {
     const handler = (e: Event) => {
       const ce = e as CustomEvent<{ message?: string; type?: FlashKind }>
@@ -141,11 +165,34 @@ function FlashMessagesInner() {
       if (!text) return
       showFlash(text, t)
     }
+    const onDismissed = () => {
+      clearDismissTimer()
+      setMsg(null)
+    }
     window.addEventListener('flash', handler as EventListener)
-    return () => window.removeEventListener('flash', handler as EventListener)
-  }, [showFlash])
+    window.addEventListener(DISMISSED_EVENT, onDismissed)
+    return () => {
+      window.removeEventListener('flash', handler as EventListener)
+      window.removeEventListener(DISMISSED_EVENT, onDismissed)
+    }
+  }, [showFlash, clearDismissTimer])
 
-  if (!msg) return null
+  // Read flash from URL on any navigation change (client-side too)
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    const message = url.searchParams.get('flash')
+    const type = (url.searchParams.get('type') as FlashKind | null) || 'success'
+    if (message) {
+      // To every mounted box, not only the one that read it first — it may not be the one that draws.
+      flash(message, type)
+      url.searchParams.delete('flash')
+      url.searchParams.delete('type')
+      window.history.replaceState({}, '', url.toString())
+    }
+  }, [locationKey])
+
+  if (!msg || !drawsMessages) return null
 
   const colorMap: Record<FlashKind, string> = {
     success: 'bg-status-success-icon',
@@ -169,7 +216,7 @@ function FlashMessagesInner() {
             variant="ghost"
             size="sm"
             className="text-white/90 hover:text-white hover:bg-white/10"
-            onClick={() => setMsg(null)}
+            onClick={() => window.dispatchEvent(new Event(DISMISSED_EVENT))}
             aria-label="Dismiss"
           >
             <X size={16} />
