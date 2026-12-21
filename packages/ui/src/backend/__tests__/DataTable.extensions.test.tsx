@@ -208,6 +208,8 @@ describe('DataTable extensions', () => {
         }),
       )
       expect(flashMock).toHaveBeenCalledWith('Bulk action completed.', 'success')
+      // The refresh waits for an animation frame: left pending, it fired inside a later test and failed it.
+      await waitFor(() => expect(mockRouterRefresh).toHaveBeenCalledTimes(1))
     } finally {
       rendered.cleanupQueryClient()
     }
