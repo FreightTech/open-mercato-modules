@@ -105,6 +105,7 @@ describe('TrackingService Integration Tests', () => {
       em: () => mockEm,
       eventBus: mockEventBus,
       carrierRegistry: mockCarrierRegistry,
+      aisProvider: { resolveConfig: async () => null, fetchVesselEvents: vi.fn() } as any,
       cacheService: mockCacheService,
       webhookService: mockWebhookService,
     })

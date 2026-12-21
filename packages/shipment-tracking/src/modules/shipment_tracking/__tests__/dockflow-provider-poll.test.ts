@@ -98,6 +98,7 @@ function makeService(provider: 'carrier' | 'dockflow') {
     em: () => em,
     eventBus: { emit: vi.fn().mockResolvedValue(undefined), on: vi.fn() } as any,
     carrierRegistry: registry as any,
+    aisProvider: { resolveConfig: async () => null, fetchVesselEvents: vi.fn() } as any,
     cacheService: { get: vi.fn().mockResolvedValue(null), set: vi.fn(), del: vi.fn(), incr: vi.fn() } as any,
     webhookService: { dispatchEvent: vi.fn(), dispatchWithRetry: vi.fn(), buildFullShipmentPayload: vi.fn() } as any,
     shipsGoProvider: {} as any,

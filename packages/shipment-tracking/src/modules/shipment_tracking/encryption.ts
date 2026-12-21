@@ -12,6 +12,10 @@ export const defaultEncryptionMaps: ModuleEncryptionMap[] = [
     entityId: 'shipment_tracking:shipsgo_config',
     fields: [{ field: 'apiToken' }],
   },
+  {
+    entityId: 'shipment_tracking:ais_config',
+    fields: [{ field: 'apiKey' }],
+  },
 ]
 
 export default defaultEncryptionMaps

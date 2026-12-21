@@ -19,6 +19,9 @@ import { mapDcsaEventToWebhookType, isSignificantMilestone } from '../lib/dcsa-e
 import { inferRouteFromEvents } from '../lib/route-inference'
 import { allContainersComplete, destinationArrivedBefore, staleArrivalCutoff } from '../lib/empty-return'
 import { mergeExtractedTimestamps, getPrimaryTimestampValue } from '../lib/timestamp-utils'
+import { resolveTrackingProvider, type TrackingFallbackProvider } from '../lib/provider-resolution'
+import { OctopusAuthError } from '../lib/octopus-client'
+import type { AisProvider } from './aisProvider'
 import { findLatestVesselInfo } from '../lib/vessel-extraction'
 import { extractRouteFromEvents, mapTrackingEventToEntry } from '../lib/route-extraction'
 import { buildLocationFromEvent, createBasicLocation, mergeLocationWithBicData, isLocationComplete } from '../lib/location-types'
@@ -64,6 +67,7 @@ type TrackingServiceDeps = {
   eventBus: EventBus
   carrierRegistry: CarrierRegistryService
   shipsGoProvider: ShipsGoProvider
+  aisProvider: AisProvider
   cacheService: CacheService
   webhookService: WebhookService
 }
@@ -94,13 +98,18 @@ export class TrackingService {
     referenceValue: string
     // Provider defaults to 'carrier' (direct DCSA adapter). 'shipsgo' and
     // 'dockflow' route through an aggregator fallback for any carrier code.
-    provider?: TrackingProvider
+    // 'auto' resolves carrier → first enabled fallback (see resolveTrackingProvider).
+    provider?: TrackingProvider | 'auto'
     // Transport mode; defaults to 'ocean'.
     mode?: TrackingMode
     // Origin/destination are optional - will be auto-inferred from events if not provided
     originUnlocode?: string
     destinationUnlocode?: string
     schedule?: string[]
+    // Vessel hint for a provider='ais' leg (no carrier feed to discover it from).
+    vesselName?: string | null
+    vesselImo?: string | null
+    vesselMmsi?: string | null
   }): Promise<{
     trackingJobId: string
     shipmentsCreated: number
@@ -108,7 +117,7 @@ export class TrackingService {
   }> {
     const em = this.deps.em()
     const { organizationId, tenantId, carrierCode, referenceType, referenceValue, schedule } = input
-    const provider: TrackingProvider = input.provider ?? 'carrier'
+    const requestedProvider: TrackingProvider | 'auto' = input.provider ?? 'carrier'
     const mode: TrackingMode = input.mode ?? 'ocean'
     // Origin/destination may be provided or will be auto-inferred from events
     let originUnlocode = input.originUnlocode?.toUpperCase()
@@ -116,8 +125,24 @@ export class TrackingService {
 
     const carrierCodeLower = carrierCode.toLowerCase()
 
-    // Direct-carrier jobs require a registered adapter; ShipsGo (aggregator)
-    // jobs do not — they are register-then-poll and carrier-agnostic for ocean.
+    // Resolve the provider. 'auto' walks carrier → first enabled fallback; an
+    // explicit provider is honoured as-is.
+    let provider: TrackingProvider
+    if (requestedProvider === 'auto') {
+      const resolved = resolveTrackingProvider({
+        carrierAvailable: this.deps.carrierRegistry.has(carrierCodeLower),
+        availableFallbacks: await this.getAvailableFallbacks({ organizationId, tenantId }, mode),
+      })
+      if (!resolved) {
+        throw new Error(`No tracking provider available for carrier: ${carrierCode}`)
+      }
+      provider = resolved
+    } else {
+      provider = requestedProvider
+    }
+
+    // Direct-carrier jobs require a registered adapter; aggregator fallbacks do
+    // not — they are register-then-poll and carrier-agnostic for ocean.
     if (provider === 'carrier' && !this.deps.carrierRegistry.has(carrierCodeLower)) {
       throw new Error(`No adapter registered for carrier: ${carrierCode}`)
     }
@@ -162,6 +187,9 @@ export class TrackingService {
       carrierCode: carrierCodeLower,
       referenceType,
       referenceValue,
+      vesselName: input.vesselName ?? null,
+      vesselImo: input.vesselImo ?? null,
+      vesselMmsi: input.vesselMmsi ?? null,
       originUnlocode: originUnlocode ?? null,
       destinationUnlocode: destinationUnlocode ?? null,
       status: 'active',
@@ -216,6 +244,46 @@ export class TrackingService {
       shipmentsCreated: pollResult.shipmentsCreated,
       newEvents: pollResult.newEvents,
     }
+  }
+
+  /**
+   * Fallbacks the tenant has enabled, for `provider: 'auto'` resolution. A
+   * fallback is included only when it is actually runnable now:
+   *  - shipsgo: resolveConfig returns a usable client config (tenant row enabled,
+   *    or the shared env account when the tenant has no row).
+   *  - dockflow: an active CarrierConfig row keyed 'dockflow' and the adapter
+   *    registered.
+   *  - ais: an enabled AisConfig row (vessel position/ETA via Octopus). Last in
+   *    the default order, so it is chosen only when nothing richer is enabled.
+   */
+  private async getAvailableFallbacks(
+    scope: { organizationId: string; tenantId: string },
+    mode: TrackingMode,
+  ): Promise<Set<TrackingFallbackProvider>> {
+    const available = new Set<TrackingFallbackProvider>()
+
+    const shipsGoConfig = await this.deps.shipsGoProvider.resolveConfig(
+      scope,
+      mode === 'air' ? 'air' : 'ocean',
+    )
+    if (shipsGoConfig) available.add('shipsgo')
+
+    if (this.deps.carrierRegistry.has('dockflow')) {
+      const em = this.deps.em()
+      const dockflowConfig = await em.findOne(CarrierConfig, {
+        carrierCode: 'dockflow',
+        organizationId: scope.organizationId,
+        tenantId: scope.tenantId,
+        isActive: true,
+        deletedAt: null,
+      })
+      if (dockflowConfig) available.add('dockflow')
+    }
+
+    const aisConfig = await this.deps.aisProvider.resolveConfig(scope)
+    if (aisConfig) available.add('ais')
+
+    return available
   }
 
   /**
@@ -311,7 +379,35 @@ export class TrackingService {
     let fetchedEvents: CarrierFetchedEvent[]
     let carrierResult: CarrierResultSummary
 
-    if (job.provider === 'shipsgo') {
+    if (job.provider === 'ais') {
+      // AIS fallback: resolve the tenant's Octopus config, then the vessel, and
+      // map its position to events. No config = fallback turned off → record a
+      // job error (operator must configure or disable the leg).
+      const aisConfig = await this.deps.aisProvider.resolveConfig(scope)
+      if (!aisConfig) {
+        await this.recordJobError(em, job, 'AIS fallback is not configured')
+        return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
+      }
+      try {
+        const result = await this.deps.aisProvider.fetchVesselEvents(job, aisConfig)
+        fetchedEvents = result.events
+        carrierResult = {
+          vesselName: result.vesselName,
+          vesselImo: result.vesselImo,
+          extra: result.extra,
+        }
+      } catch (error) {
+        // 401 is account-level (key missing/expired) — back off without burning
+        // the retry budget, like ShipsGo's auth path.
+        if (error instanceof OctopusAuthError) {
+          await this.recordTransientBackoff(em, job, error.message, 30 * 60 * 1000)
+          return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
+        }
+        const message = error instanceof Error ? error.message : 'Unknown AIS fetch error'
+        await this.recordJobError(em, job, message)
+        return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
+      }
+    } else if (job.provider === 'shipsgo') {
       // Resolve config + rate limit in one config read.
       const pollContext = await this.deps.shipsGoProvider.resolvePollContext(scope, job.mode)
       // Per-tenant rate limit — ShipsGo caps at 100 req/min account-wide, so a

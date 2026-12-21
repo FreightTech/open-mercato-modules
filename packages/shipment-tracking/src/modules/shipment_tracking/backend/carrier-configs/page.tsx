@@ -30,6 +30,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@frei
 import { Badge } from '@freighttech/ui/primitives/badge'
 import { Loader2, CheckCircle2, XCircle, Shield, Plus, UploadCloud } from 'lucide-react'
 import { ShipsGoConfigSection } from '../../components/ShipsGoConfigSection'
+import { AisConfigSection } from '../../components/AisConfigSection'
 
 // ─── Carrier specs ───────────────────────────────────────────
 // One entry per registered carrier adapter (see
@@ -877,15 +878,27 @@ export default function TrackingAuthConfigPage() {
       <Page>
         <PageBody className="space-y-6">
           <BicConfigSection />
-          <ShipsGoConfigSection />
           <Card>
             <CardHeader>
-              <CardTitle>{t('shipment_tracking.carrier_configs.title', 'Carrier Configs')}</CardTitle>
+              <CardTitle>{t('shipment_tracking.carrier_configs.title', 'Carrier integrations')}</CardTitle>
             </CardHeader>
             <CardContent>
               <TableSkeleton rows={5} columns={4} />
             </CardContent>
           </Card>
+          <div className="space-y-1">
+            <h2 className="text-lg font-semibold">
+              {t('shipment_tracking.fallbacks.title', 'Fallback providers')}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {t(
+                'shipment_tracking.fallbacks.description',
+                'Tried in order when a leg has no direct carrier feed: ShipsGo, then Dockflow, then the AIS vessel fallback (last).',
+              )}
+            </p>
+          </div>
+          <ShipsGoConfigSection />
+          <AisConfigSection />
         </PageBody>
       </Page>
     )
@@ -894,20 +907,19 @@ export default function TrackingAuthConfigPage() {
   return (
     <Page>
       <PageBody className="space-y-6">
-        {/* BIC Config Section */}
+        {/* BIC enrichment (orthogonal to the carrier/fallback split) */}
         <BicConfigSection />
 
-        {/* ShipsGo Aggregator Config Section */}
-        <ShipsGoConfigSection />
-
-        {/* Carrier Configs Section */}
+        {/* Carrier integrations — direct DCSA carrier adapters. Dockflow is an
+            aggregator but is still a carrier_config row, so it appears here for
+            now (relocating it under Fallbacks is a noted follow-up). */}
         <Card>
           <CardHeader>
-            <CardTitle>{t('shipment_tracking.carrier_configs.title', 'Carrier Configs')}</CardTitle>
+            <CardTitle>{t('shipment_tracking.carrier_configs.title', 'Carrier integrations')}</CardTitle>
             <CardDescription>
               {t(
                 'shipment_tracking.auth_config.description',
-                'Configure authentication for carrier tracking APIs and facility enrichment services.'
+                'Direct carrier tracking APIs (MSC, Maersk, Hapag-Lloyd, CMA CGM, COSCO/OOCL, ZIM, Evergreen) and their authentication.'
               )}
             </CardDescription>
           </CardHeader>
@@ -922,6 +934,21 @@ export default function TrackingAuthConfigPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Fallback providers — tried in order when there is no carrier feed. */}
+        <div className="space-y-1">
+          <h2 className="text-lg font-semibold">
+            {t('shipment_tracking.fallbacks.title', 'Fallback providers')}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'shipment_tracking.fallbacks.description',
+              'Tried in order when a leg has no direct carrier feed: ShipsGo, then Dockflow, then the AIS vessel fallback (last).',
+            )}
+          </p>
+        </div>
+        <ShipsGoConfigSection />
+        <AisConfigSection />
 
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogContent className="sm:max-w-lg" onKeyDown={handleDialogKeyDown}>

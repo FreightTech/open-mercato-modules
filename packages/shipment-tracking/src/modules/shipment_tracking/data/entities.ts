@@ -38,7 +38,8 @@ export type TrackingReferenceType = 'container' | 'booking' | 'bol' | 'awb'
 //   'carrier' → a direct DCSA carrier adapter (default, primary)
 //   'shipsgo' → the ShipsGo aggregator (fallback for unsupported ocean carriers + air)
 //   'dockflow' → the Dockflow aggregator (ocean fallback, any carrier, via the 'dockflow' adapter and its CarrierConfig)
-export type TrackingProvider = 'carrier' | 'shipsgo' | 'dockflow'
+//   'ais' → the AIS vessel fallback (position/ETA only, any carrier, via AisConfig — last resort)
+export type TrackingProvider = 'carrier' | 'shipsgo' | 'dockflow' | 'ais'
 
 // Transport mode for a tracking job / shipment. Ocean is the historical default;
 // air arrives with the ShipsGo integration.
@@ -101,6 +102,19 @@ export class TrackingJob {
 
   @Property({ name: 'reference_value', type: 'text' })
   referenceValue!: string
+
+  // Vessel hint for provider='ais' legs. A no-feed leg has no carrier events to
+  // discover the vessel from, so the folder/B-L supplies it at creation; the AIS
+  // provider resolves it to an Octopus vessel (IMO → MMSI → name). Null and
+  // unused for carrier/aggregator providers.
+  @Property({ name: 'vessel_name', type: 'text', nullable: true })
+  vesselName?: string | null
+
+  @Property({ name: 'vessel_imo', type: 'text', nullable: true })
+  vesselImo?: string | null
+
+  @Property({ name: 'vessel_mmsi', type: 'text', nullable: true })
+  vesselMmsi?: string | null
 
   // Origin/destination are optional - will be auto-inferred from tracking events if not provided
   @Property({ name: 'origin_unlocode', type: 'text', length: 5, nullable: true })
@@ -616,6 +630,52 @@ export class ShipsGoConfig {
 
   @Property({ name: 'rate_limit_window_seconds', type: 'integer', default: 60 })
   rateLimitWindowSeconds: number = 60
+
+  @Property({ name: 'is_active', type: 'boolean', default: true })
+  isActive: boolean = true
+
+  @Property({ name: 'created_at', type: Date, defaultRaw: 'now()' })
+  createdAt!: Date
+
+  @Property({ name: 'updated_at', type: Date, defaultRaw: 'now()', onUpdate: () => new Date() })
+  updatedAt!: Date
+
+  @Property({ name: 'deleted_at', type: Date, nullable: true })
+  deletedAt?: Date | null
+}
+
+// ─── AisConfig ───────────────────────────────────────────────
+// Per-tenant config for the `ais` fallback provider — vessel position/ETA via an
+// AIS aggregator. One row per organization/tenant. The API key is encrypted at
+// rest (see encryption.ts). `backend` names the AIS backend `base_url` points at
+// ('octopus' today) so another backend can be added without a new provider.
+
+@Entity({ tableName: 'shipment_tracking_ais_configs' })
+@Index({ name: 'st_ais_configs_org_tenant_idx', properties: ['organizationId', 'tenantId'] })
+@Unique({ name: 'st_ais_configs_scope_unique', properties: ['organizationId', 'tenantId'] })
+export class AisConfig {
+  [OptionalProps]?: 'isEnabled' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'backend' | 'isActive'
+
+  @PrimaryKey({ type: 'uuid', defaultRaw: 'gen_random_uuid()' })
+  id!: string
+
+  @Property({ name: 'organization_id', type: 'uuid' })
+  organizationId!: string
+
+  @Property({ name: 'tenant_id', type: 'uuid' })
+  tenantId!: string
+
+  @Property({ name: 'is_enabled', type: 'boolean', default: false })
+  isEnabled: boolean = false
+
+  @Property({ name: 'api_key', type: 'text' })
+  apiKey!: string // Encrypted via tenant data encryption (see encryption.ts)
+
+  @Property({ name: 'base_url', type: 'text' })
+  baseUrl!: string
+
+  @Property({ name: 'backend', type: 'text', default: 'octopus' })
+  backend: string = 'octopus'
 
   @Property({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean = true
