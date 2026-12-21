@@ -136,5 +136,34 @@ describe('FlashMessages', () => {
       act(() => { jest.advanceTimersByTime(3000) })
       expect(shown('Saved')).toBe(0)
     })
+
+    // p36's check of #100: each box in its own root — two layouts, so the one that stays is not drawn again with the other.
+    describe('in roots of their own', () => {
+      it('the box that draws goes: the other draws the open message', () => {
+        const page = renderWithProviders(<FlashMessages />)
+        renderWithProviders(<FlashMessages />)
+        act(() => flash('Not saved', 'error'))
+        act(() => page.unmount())
+        expect(shown('Not saved')).toBe(1)
+      })
+
+      it('a message closed, then the box that drew it goes: nothing comes back', () => {
+        const page = renderWithProviders(<FlashMessages />)
+        renderWithProviders(<FlashMessages />)
+        act(() => flash('Not saved', 'error'))
+        act(() => screen.getByRole('button', { name: 'Dismiss' }).click())
+        act(() => page.unmount())
+        expect(shown('Not saved')).toBe(0)
+      })
+
+      it('a message from the address reaches every box: the other draws it when the first goes', () => {
+        window.history.replaceState({}, '', 'http://localhost/backend?flash=Saved&type=success')
+        const page = renderWithProviders(<FlashMessages />)
+        renderWithProviders(<FlashMessages />)
+        expect(shown('Saved')).toBe(1)
+        act(() => page.unmount())
+        expect(shown('Saved')).toBe(1)
+      })
+    })
   })
 })

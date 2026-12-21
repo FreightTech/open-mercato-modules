@@ -17,20 +17,25 @@ export function flash(message: string, type: FlashKind = 'info') {
  * One message on screen, however many times the box is mounted. An app mounts it in the layout around every page and
  * again in the backend shell, and each drew every message: two boxes one over the other, and a red one had to be closed
  * twice (GEPARD-1129 F6). Every box follows the messages; the one mounted first draws them. When it goes (another
- * layout), the next one draws what is still open, and a message closed in one is closed in all.
+ * layout), it hands what it still shows to the others — a box mounted in the same commit was not listening yet when the
+ * first one read a message from the address — and the next one draws it. A message closed in one is closed in all.
  */
 const mounted: symbol[] = []
 const watchers = new Set<() => void>()
 const DISMISSED_EVENT = 'flash:dismissed'
 
-function useDrawsMessages(): boolean {
+function useDrawsMessages(handOver: () => void): boolean {
   const [id] = React.useState(() => Symbol('flash-messages'))
+  const handOverRef = React.useRef(handOver)
+  handOverRef.current = handOver
   React.useLayoutEffect(() => {
     mounted.push(id)
     watchers.forEach((tell) => tell())
     return () => {
+      const drew = mounted[0] === id
       mounted.splice(mounted.indexOf(id), 1)
       watchers.forEach((tell) => tell())
+      if (drew) handOverRef.current()
     }
   }, [id])
   return React.useSyncExternalStore(
@@ -115,7 +120,12 @@ function useLocationKey() {
 function FlashMessagesInner() {
   const [msg, setMsg] = React.useState<string | null>(null)
   const [kind, setKind] = React.useState<FlashKind>('info')
-  const drawsMessages = useDrawsMessages()
+  // What it shows, handed to the box that draws next when this one goes.
+  const open = React.useRef<{ msg: string | null; kind: FlashKind }>({ msg: null, kind: 'info' })
+  open.current = { msg, kind }
+  const drawsMessages = useDrawsMessages(() => {
+    if (open.current.msg) flash(open.current.msg, open.current.kind)
+  })
   const locationKey = useLocationKey()
   const dismissTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
