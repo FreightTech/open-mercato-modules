@@ -115,6 +115,9 @@ describe('GEPARD-1144 — a filter condition without its value is not an active 
     const { saves } = mount(view([emptyDelay, filledLeg]))
     await waitFor(() => expect(chips()).toEqual(['leg']))
     expect(clearAll()?.textContent).toMatch(/\(1\)/)
+    // The view's tab hint counts the same way (a view saved with an empty condition before 0.14.65).
+    const tab = [...document.querySelectorAll<HTMLElement>('[title]')].find((el) => el.textContent?.trim().startsWith('Moje'))
+    expect(tab?.getAttribute('title')).toBe('1 filters')
 
     configure('v-1')
     // The filled rule shows no hint; the empty one does.
