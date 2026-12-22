@@ -2259,6 +2259,13 @@ tr[data-row-highlighted="true"] td[data-cell-selected="true"] {
     gap: 6px;
 }
 
+/* A condition still waiting for its value: it filters nothing and is not saved
+   with the view, so it says so in red under its row (GEPARD-1144). */
+.hot-config-filter-missing {
+    margin-top: -4px;
+    color: var(--m3-error);
+}
+
 /* The rollup picker's three-step row: [source][field][function][remove].
    As a plain flex row the selects were content-sized, so two stacked rows
    measured 96/150/73 and 96/126/101 — three ragged columns where the whole

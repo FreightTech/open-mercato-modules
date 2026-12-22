@@ -1,7 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { useT } from '@open-mercato/shared/lib/i18n/context';
-import { getOperatorsForType, needsValueInput, type FilterOperator } from '../types/filters';
+import { getOperatorsForType, isFilterRuleActive, needsValueInput, type FilterOperator } from '../types/filters';
 import type { ColumnDef, FilterRow } from '../types/index';
 
 /**
@@ -78,20 +78,20 @@ function ruleSummary(t: Translate, rule: FilterRow, column?: ColumnDef): string 
   );
   // Value-less operators ("is empty", "overdue") ARE the summary.
   if (!needsValueInput(rule.operator as FilterOperator)) return operatorLabel;
-  const values = (rule.values ?? []).map((v) => String(v ?? '')).filter(Boolean).map((v) => filterValueLabel(column, v));
-  // A rule the user opened but never filled still narrows nothing — say so
-  // rather than showing an empty chip that looks like a rendering bug.
-  if (values.length === 0) return t('dynamicTable.filter.anyValue', 'any');
-  return values.join(', ');
+  // Only rules with a value reach here (`isFilterRuleActive`); one without narrows nothing and gets no chip.
+  return (rule.values ?? []).map((v) => String(v ?? '')).filter(Boolean).map((v) => filterValueLabel(column, v)).join(', ');
 }
 
 export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({ filters, columns, onRemove }) => {
   const t = useT();
-  if (!filters.length) return null;
+  // A condition still waiting for its value filters nothing, so it is not shown as a running filter
+  // (GEPARD-1144: "Usuń filtr: Opóźnienie" over a board that listed every row).
+  const active = filters.filter(isFilterRuleActive);
+  if (!active.length) return null;
 
   return (
     <div className="hot-filter-chips" role="list" data-filter-chips="">
-      {filters.map((rule) => {
+      {active.map((rule) => {
         const column = columns.find((c) => c.data === rule.field);
         const label = column?.title ?? rule.field;
         const summary = ruleSummary(t, rule, column);

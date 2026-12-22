@@ -3,6 +3,7 @@ import { Plus, MoreHorizontal, Star, Library } from 'lucide-react';
 import { useT } from '@open-mercato/shared/lib/i18n/context';
 import { PaginationProps, type PresetViewsConfig } from '../types/index';
 import { PerspectiveConfig, PerspectiveTemplate, PERSPECTIVE_NAME_MAX_LENGTH } from '../types/perspective';
+import { isFilterRuleActive } from '../types/filters';
 import { Tab, TabBar } from '../../../primitives-v2';
 import PerspectiveTabMenu from './PerspectiveTabMenu';
 import PerspectiveDeleteDialog from './PerspectiveDeleteDialog';
@@ -137,8 +138,10 @@ const PerspectiveTabs: React.FC<PerspectiveTabsProps> = ({
     if (perspective.columns.hidden.length > 0) {
       indicators.push(`${perspective.columns.hidden.length} ${t('dynamicTable.perspectives.indicator.hidden', 'hidden')}`);
     }
-    if (perspective.filters.length > 0) {
-      indicators.push(`${perspective.filters.length} ${t('dynamicTable.perspectives.indicator.filters', 'filters')}`);
+    // A condition saved without its value (views saved before 0.14.65) filters nothing, so it is not counted.
+    const filterCount = perspective.filters.filter(isFilterRuleActive).length;
+    if (filterCount > 0) {
+      indicators.push(`${filterCount} ${t('dynamicTable.perspectives.indicator.filters', 'filters')}`);
     }
     if (perspective.sorting.length > 0) {
       indicators.push(`${perspective.sorting.length} ${t('dynamicTable.perspectives.indicator.sorts', 'sorts')}`);

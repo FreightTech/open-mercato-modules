@@ -117,11 +117,31 @@ export const RELATIVE_DATE_OPERATORS: FilterOperator[] = ['is_in_next', 'is_in_l
 export const needsRelativeInput = (operator: FilterOperator): boolean =>
   RELATIVE_DATE_OPERATORS.includes(operator);
 
+/**
+ * Whether a rule narrows anything. A condition added in "Configure view" and never given its value filters nothing —
+ * the server parser drops it (`parseFilterRow` → null) — so it is NOT an active filter: no chip, no count, not
+ * applied to local rows, not saved with a view. The drawer marks it "fill in a value" instead.
+ *
+ * GEPARD-1144 (22.12): an empty "Opóźnienie" condition showed in the toolbar as a running filter ("Usuń filtr:
+ * Opóźnienie") while the board listed every row — and was saved into the view that way.
+ */
+export const isFilterRuleActive = (rule: { operator: string; values?: unknown[] | null }): boolean => {
+  const operator = rule.operator as FilterOperator;
+  if (!needsValueInput(operator)) return true;
+  const values = Array.isArray(rule.values) ? rule.values : [];
+  const filled = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== '';
+  // [count, unit]: the unit is always there (it defaults to days), the count is what the person must type.
+  if (needsRelativeInput(operator)) return filled(values[0]);
+  return values.some(filled);
+};
+
 export const applyFilters = (data: any[], filters: { field: string; operator: FilterOperator; values: string[] }[], columns: any[]): any[] => {
-  if (filters.length === 0) return data;
+  // A rule without its value narrows nothing here either — an empty `is_any_of` used to hide every local row.
+  const active = filters.filter(isFilterRuleActive);
+  if (active.length === 0) return data;
 
   return data.filter(row => {
-    return filters.every(filter => {
+    return active.every(filter => {
       const value = row[filter.field];
       const stringValue = String(value ?? '').toLowerCase();
 
