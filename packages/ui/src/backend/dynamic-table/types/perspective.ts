@@ -144,6 +144,11 @@ export interface PerspectiveConfig {
    */
   frozenColumns?: string[];
   /**
+   * Which groups are folded in this view (GEPARD-1176). Rides `filters._groupFold`, like the other extras here.
+   * Undefined = never folded anything: the table's own start applies (`uiConfig.groupsStartCollapsed`).
+   */
+  groupFold?: import('./grouping').GroupFold;
+  /**
    * View-scoped date/time display format. An opaque token owned by the host
    * (e.g. a preset key its renderers understand); the table stores and
    * round-trips it but never interprets it. Undefined = no explicit choice, so

@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback } from 'react';
+import { isGroupFolded, toggleGroupFold, type GroupFold } from '../types/grouping';
 import type { ColumnDef } from '../types/index';
 import type {
   GroupRule,
@@ -12,6 +13,9 @@ import type {
 export interface UseGroupingOptions {
   /** Every group starts folded (until the user opens one). */
   startCollapsed?: boolean;
+  /** Which groups are folded, when the caller keeps it (the grid: part of the saved view). Without it the hook does. */
+  fold?: GroupFold;
+  onFoldChange?: (fold: GroupFold) => void;
   /**
    * Total number of rows in the FILTERED DATASET, as reported by the server.
    *
@@ -246,8 +250,10 @@ export function useGrouping(
   aggregations: AggregationRule[] = [],
   options: UseGroupingOptions = {},
 ): UseGroupingResult {
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(options.startCollapsed ? ['__collapse_all__'] : []));
-  const { totalRows } = options;
+  const [ownFold, setOwnFold] = useState<GroupFold>(() => ({ all: Boolean(options.startCollapsed), keys: [] }));
+  const { totalRows, onFoldChange } = options;
+  const fold = options.fold ?? ownFold;
+  const setFold = onFoldChange ?? setOwnFold;
 
   // The loaded page is the whole dataset only when the server told us how many
   // rows match and that number is already in `data`. Unknown coverage is
@@ -264,37 +270,15 @@ export function useGrouping(
     return map;
   }, [columns]);
 
-  const toggleGroup = useCallback((groupKey: string) => {
-    setCollapsedGroups(prev => {
-      const next = new Set(prev);
-      if (next.has(groupKey)) {
-        next.delete(groupKey);
-      } else {
-        next.add(groupKey);
-      }
-      return next;
-    });
-  }, []);
+  const toggleGroup = useCallback((groupKey: string) => setFold(toggleGroupFold(fold, groupKey)), [fold, setFold]);
 
-  const toggleAllGroups = useCallback((collapsed: boolean) => {
-    if (!collapsed) {
-      setCollapsedGroups(new Set());
-    } else {
-      // Collapse all — we'll compute the keys in the visualRows memo
-      setCollapsedGroups(prev => {
-        const allKeys = new Set(prev);
-        // Mark a sentinel so the memo knows to collect all group keys
-        allKeys.add('__collapse_all__');
-        return allKeys;
-      });
-    }
-  }, []);
+  const toggleAllGroups = useCallback((collapsed: boolean) => setFold({ all: collapsed, keys: [] }), [setFold]);
 
-  const visualRows = useMemo(() => {
-    if (groupRules.length === 0) return null;
+  const { visualRows, collapsedGroups } = useMemo(() => {
+    const folded = new Set<string>();
+    if (groupRules.length === 0) return { visualRows: null, collapsedGroups: folded };
 
     const result: VisualRow[] = [];
-    const allGroupKeys: string[] = [];
 
     // Build groups recursively
     function buildGroups(
@@ -336,9 +320,9 @@ export function useGrouping(
       for (const value of sortedKeys) {
         const groupIndices = groups.get(value)!;
         const groupKey = buildGroupKey(depth, field, value, parentKey);
-        allGroupKeys.push(groupKey);
 
-        const isCollapsed = collapsedGroups.has(groupKey);
+        const isCollapsed = isGroupFolded(fold, groupKey);
+        if (isCollapsed) folded.add(groupKey);
 
         result.push({
           type: 'groupHeader',
@@ -382,14 +366,8 @@ export function useGrouping(
     const allIndices = Array.from({ length: data.length }, (_, i) => i);
     buildGroups(allIndices, groupRules, 0, '');
 
-    // Handle "collapse all" sentinel
-    // Wait for groups to exist: rows that arrive after the first render must still start folded.
-    if (collapsedGroups.has('__collapse_all__') && allGroupKeys.length > 0) {
-      setCollapsedGroups(new Set(allGroupKeys));
-    }
-
-    return result;
-  }, [data, groupRules, collapsedGroups, aggregations, columnsByField, aggregateScope]);
+    return { visualRows: result, collapsedGroups: folded };
+  }, [data, groupRules, fold, aggregations, columnsByField, aggregateScope]);
 
   const dataIndexToVisualIndex = useCallback((dataIndex: number): number => {
     if (!visualRows) return dataIndex;

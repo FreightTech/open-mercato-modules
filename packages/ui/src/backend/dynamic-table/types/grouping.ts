@@ -9,6 +9,38 @@ export interface GroupRule {
 }
 
 /**
+ * Which groups are folded. `all: false` — only those in `keys`; `all: true` — every group but those in `keys`, a group
+ * that first appears later included. Keys are the grid's group keys (`field:value`, nested ones joined with `|`).
+ */
+export interface GroupFold {
+  all: boolean;
+  keys: string[];
+}
+
+/** A view remembers this many groups; the ones touched longest ago are forgotten first. */
+export const GROUP_FOLD_MAX_KEYS = 200;
+
+export function isGroupFolded(fold: GroupFold, groupKey: string): boolean {
+  return fold.keys.includes(groupKey) !== fold.all;
+}
+
+export function toggleGroupFold(fold: GroupFold, groupKey: string): GroupFold {
+  const keys = fold.keys.includes(groupKey)
+    ? fold.keys.filter((k) => k !== groupKey)
+    : [...fold.keys, groupKey].slice(-GROUP_FOLD_MAX_KEYS);
+  return { all: fold.all, keys };
+}
+
+/** A stored fold, or undefined for anything malformed: a view must open whatever it carries. */
+export function parseGroupFold(raw: unknown): GroupFold | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const { all, keys } = raw as Record<string, unknown>;
+  if (typeof all !== 'boolean') return undefined;
+  const list = Array.isArray(keys) ? keys.filter((k): k is string => typeof k === 'string' && k.length > 0) : [];
+  return { all, keys: list.slice(-GROUP_FOLD_MAX_KEYS) };
+}
+
+/**
  * Aggregation function applied to a column within each group (and, once the
  * footer is wired, over the filtered dataset).
  *

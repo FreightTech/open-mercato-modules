@@ -7,7 +7,7 @@ import type {
 import { BASE_VIEW_PERSPECTIVE_NAME, isTableViewMode } from '../types/perspective'
 import type { TableViewMode } from '../types/perspective'
 import type { GroupRule, AggregationRule, AggregationFn } from '../types/grouping'
-import { isAggregationFn } from '../types/grouping'
+import { isAggregationFn, parseGroupFold } from '../types/grouping'
 import { parseConditionalFormats } from './conditionalFormat'
 import { parseFormulaColumns } from './formulaColumns'
 import { parseRollupColumns } from './rollupColumns'
@@ -271,6 +271,8 @@ export function apiToDynamicTable(
       )
     : undefined
 
+  const groupFold = parseGroupFold(apiFilters?._groupFold)
+
   // Calculated ("formula") columns ride the same passthrough channel. The
   // parser is defensive by construction — a legacy or hand-edited view drops
   // the malformed entries rather than crashing the table. Do not hand-roll a
@@ -311,6 +313,7 @@ export function apiToDynamicTable(
     dateFormat,
     conditionalFormats,
     frozenColumns,
+    groupFold,
     viewMode,
     isDefault: dto.isDefault,
     isBaseView,
@@ -353,6 +356,7 @@ export function dynamicTableToApi(config: DynamicTablePerspectiveConfig): Perspe
       ...(config.frozenColumns && config.frozenColumns.length > 0
         ? { _frozenColumns: config.frozenColumns }
         : {}),
+      ...(config.groupFold ? { _groupFold: config.groupFold } : {}),
       // Written only when the view has a mode, so a table-only view does not
       // grow a key. `parseViewMode` treats absent and 'table' identically.
       ...(config.viewMode ? { _viewMode: config.viewMode } : {}),

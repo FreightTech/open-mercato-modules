@@ -239,6 +239,7 @@ export * from './types/index';
 // able to name the type it is declaring.
 export type {
   GroupRule,
+  GroupFold,
   AggregationRule,
   AggregationFn,
   AggregateResult,
@@ -367,6 +368,7 @@ export type {
 } from './hooks/useDynamicTablePage';
 
 // Perspective transforms
+export type { PerspectiveTemplate } from './types/perspective';
 export {
   apiToDynamicTable,
   apiTemplateToDynamicTable,

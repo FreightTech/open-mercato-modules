@@ -26,7 +26,7 @@ import {
   ColumnConfig,
   LookupColumnRef,
 } from '../types/perspective';
-import type { GroupRule, AggregationRule } from '../types/grouping';
+import type { GroupRule, AggregationRule, GroupFold } from '../types/grouping';
 import { isFilterRuleActive } from '../types/filters';
 import type { RollupColumnRef } from '../types/rollup';
 import type { ConditionalFormatRule } from '../utils/conditionalFormat';
@@ -59,6 +59,8 @@ export interface PerspectiveState {
   conditionalFormats: ConditionalFormatRule[];
   /** Columns pinned sticky-left in this view, in pin order (HEDGE-102) */
   frozenColumns: string[];
+  /** Which groups are folded; undefined = the view says nothing, the table's own start applies. */
+  groupFold?: GroupFold;
   /** How this view draws its rows. Undefined = never chosen ⇒ 'table'. */
   viewMode?: TableViewMode;
   /** Active view-scoped date/time format (opaque host token); undefined = default */
@@ -91,6 +93,8 @@ export interface PerspectiveHandlersDeps {
   setConditionalFormats: React.Dispatch<React.SetStateAction<ConditionalFormatRule[]>>;
   /** HEDGE-102 — the view's pinned columns, applied wherever the others are. */
   setFrozenColumns: React.Dispatch<React.SetStateAction<Set<string>>>;
+  /** The view's folded groups; undefined = the table's own start (GEPARD-1176). */
+  applyGroupFold?: (fold: GroupFold | undefined) => void;
   setDateFormat: React.Dispatch<React.SetStateAction<string | undefined>>;
   setInternalActivePerspectiveId: React.Dispatch<React.SetStateAction<string | null>>;
   /**
@@ -120,6 +124,7 @@ export function createPerspectiveHandlers({
   setFormulas,
   setConditionalFormats,
   setFrozenColumns,
+  applyGroupFold,
   setDateFormat,
   setInternalActivePerspectiveId,
   defaultHiddenColumns,
@@ -358,6 +363,7 @@ export function createPerspectiveHandlers({
       setFormulas(next.formulas);
       setConditionalFormats(next.conditionalFormats);
       setFrozenColumns(new Set(next.frozenColumns));
+      applyGroupFold?.(next.groupFold);
       setDateFormat(next.dateFormat);
 
       dispatch<PerspectiveSelectEvent>(
@@ -379,6 +385,7 @@ export function createPerspectiveHandlers({
         setFormulas(perspective.formulas ?? []);
         setConditionalFormats(perspective.conditionalFormats ?? []);
         setFrozenColumns(new Set(perspective.frozenColumns ?? []));
+        applyGroupFold?.(perspective.groupFold);
         setDateFormat(perspective.dateFormat);
 
         dispatch<PerspectiveSelectEvent>(
@@ -666,6 +673,7 @@ export function resolvePerspectiveState({
       formulas: perspective.formulas ?? [],
       conditionalFormats: perspective.conditionalFormats ?? [],
       frozenColumns: perspective.frozenColumns ?? [],
+      groupFold: perspective.groupFold,
       dateFormat: perspective.dateFormat,
       viewMode: perspective.viewMode,
     };
