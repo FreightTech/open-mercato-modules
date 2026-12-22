@@ -7,6 +7,8 @@ import { render, act, fireEvent, waitFor } from '@testing-library/react'
 import { I18nProvider } from '@open-mercato/shared/lib/i18n/context'
 import DynamicTable from '../DynamicTable'
 import { TableEvents } from '../types/index'
+import { apiCall } from '@freighttech/ui/backend/utils/apiCall'
+import { __resetOwnBaseViewCache } from '../hooks/useOwnBaseView'
 import type { ColumnDef } from '../types/index'
 import type { PerspectiveConfig, PerspectiveSaveEvent } from '../types/perspective'
 import { GROUP_FOLD_MAX_KEYS, isGroupFolded, parseGroupFold, toggleGroupFold } from '../types/grouping'
@@ -135,6 +137,39 @@ describe('folded groups are part of the view', () => {
     await fold(container, 'Invoice')
     expect(folded(container, 'Invoice')).toBe(false)
     expect(saves).toHaveLength(0)
+  })
+})
+
+describe('a table whose page keeps no views (an offer’s price lines, a drawer)', () => {
+  const call = apiCall as unknown as jest.Mock
+  const writes = () => call.mock.calls.filter(([url, init]) => String(url).startsWith('/api/perspectives/') && init?.method && init.method !== 'GET')
+  const answer = (perspectives: unknown[]) => {
+    __resetOwnBaseViewCache()
+    call.mockReset()
+    call.mockResolvedValue({ ok: true, status: 200, result: { perspectives, rolePerspectives: [], roles: [] } })
+  }
+
+  it('folds on screen, writes nothing, and the next one opens with every group open', async () => {
+    answer([])
+    const first = mount({ controlled: false })
+    await waitFor(() => expect(call).toHaveBeenCalled())
+    await fold(first.container, 'Invoice')
+    expect(folded(first.container, 'Invoice')).toBe(true)
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(folded(first.container, 'Invoice')).toBe(true)
+    expect(writes()).toHaveLength(0)
+    first.unmount()
+    const next = mount({ controlled: false })
+    await waitFor(() => expect(header(next.container, 'Invoice')).not.toBeNull())
+    expect(folded(next.container, 'Invoice')).toBe(false)
+  })
+
+  it('a fold already stored in the person’s own layout is not applied', async () => {
+    const stored = reloaded(view('own', { isBaseView: true, columns: { visible: ['name', 'kind'], hidden: [] }, groupFold: { all: true, keys: [] } }))
+    answer([{ id: 'own', name: '__base__', tableId: 'host.table', settings: JSON.parse(JSON.stringify(dynamicTableToApi(stored))), isDefault: false, createdAt: '2026-01-01T00:00:00Z' }])
+    const { container } = mount({ controlled: false })
+    await waitFor(() => expect([...container.querySelectorAll('th.hot-col-header')].map((h) => h.textContent?.trim()).filter(Boolean)[0]).toBe('Name'))
+    expect(folded(container, 'Invoice') || folded(container, 'Photo')).toBe(false)
   })
 })
 
