@@ -44,7 +44,7 @@ export { FilterValueInput } from './components/FilterValueInput';
 export type { FilterValueInputProps } from './components/FilterValueInput';
 export { ColumnFilterPopover } from './components/ColumnFilterPopover';
 export type { ColumnFilterPopoverProps, ColumnFilterOption } from './components/ColumnFilterPopover';
-export { quickFilterId, isQuickFilterable } from './components/ColumnHeaders';
+export { quickFilterId, isQuickFilterable, isQuickFilterRow, withoutQuickFilters } from './components/ColumnHeaders';
 // The single filter-suggestion fetch contract (debounced, superseded, degrades
 // to a usable free-text filter). Both value pickers consume it; a module
 // building bespoke filter chrome should too, rather than re-implementing it.
