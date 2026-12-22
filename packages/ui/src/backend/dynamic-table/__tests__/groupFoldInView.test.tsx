@@ -160,6 +160,14 @@ describe('"Configure view…" › "Save view" keeps what the panel does not show
     expect(saves[0].perspective).toMatchObject({ id: 'a', frozenColumns: ['name'], groupFold: { all: false, keys: ['kind:Photo'] } })
   })
 
+  it('on a table whose groups start folded, an opened group is not saved here either', async () => {
+    const { container, saves } = mount({ saved: [view('a')], active: 'a', ui: { groupsStartCollapsed: true } })
+    await fold(container, 'Photo')
+    await configureAndSave('a')
+    await waitFor(() => expect(saves).toHaveLength(1))
+    expect(saves[0].perspective).not.toHaveProperty('groupFold')
+  })
+
   it('another view gets its own, not those on screen', async () => {
     const { saves } = mount({ saved: [pinned, view('b')], active: 'a' })
     await configureAndSave('b')
