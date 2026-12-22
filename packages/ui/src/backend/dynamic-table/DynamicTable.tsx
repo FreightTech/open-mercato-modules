@@ -104,7 +104,8 @@ import type { FormulaColumnRef } from './formula/types';
 import { badgeFitWidth, recordBadgeFit, planBadgeWidths } from './utils/badgeAutoFit';
 import { fitContentRange, fitContentWidth, textMeasurer } from './utils/fitContent';
 import { mergedValue } from './utils/cellMerge';
-import type { GroupRule, AggregationRule, AggregateResult, VisualRow as VisualRowType } from './types/grouping';
+import type { GroupRule, GroupFold, AggregationRule, AggregateResult, VisualRow as VisualRowType } from './types/grouping';
+import { toggleGroupFold } from './types/grouping';
 
 import { useGrouping, computeAggregates } from './hooks/useGrouping';
 
@@ -1006,6 +1007,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   const activeFilterCount = useMemo(() => filters.filter(isFilterRuleActive).length, [filters]);
   const [sortRules, setSortRules] = useState<SortRule[]>(initialState.sortRules);
   const [groupRules, setGroupRules] = useState<GroupRule[]>(initialState.groupRules);
+  // Which groups are folded: the view's own, or the table's start when the view says nothing (GEPARD-1176).
+  const startFold = useMemo<GroupFold>(() => ({ all: groupsStartCollapsed, keys: [] }), [groupsStartCollapsed]);
+  const [groupFold, setGroupFold] = useState<GroupFold>(initialState.groupFold ?? startFold);
   /**
    * How this table draws its rows. Held EXACTLY like `groupRules` — seeded from
    * the active perspective, dispatched upward in PERSPECTIVE_CHANGE, persisted
@@ -1140,6 +1144,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     setSortRules(next.sortRules);
     setGroupRules(next.groupRules);
     setViewMode(next.viewMode ?? 'table');
+    setGroupFold(next.groupFold ?? startFold);
     setAggregations(next.aggregations);
     setLookupColumns(next.lookupColumns);
     setRollupColumns(next.rollupColumns);
@@ -1427,9 +1432,15 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   // the whole filtered dataset.
   const groupingResult = useGrouping(data, groupRules, cols, aggregations, {
     totalRows: pagination?.total,
-    startCollapsed: groupsStartCollapsed,
+    fold: groupFold,
+    onFoldChange: setGroupFold,
   });
   const isGrouped = groupingResult.visualRows !== null;
+  // What a first write of the default view takes along; nothing while no group was folded or opened.
+  const foldToKeep = useMemo(
+    () => (!groupsStartCollapsed && (groupFold.all || groupFold.keys.length > 0) ? { groupFold } : {}),
+    [groupFold, groupsStartCollapsed],
+  );
 
   // 0.14.58 (sheet mode) — the ⋮⋮ row handle. Off while grouped: there a data index is not a position on screen.
   const { drag: rowDrag, moveHandle: rowMoveHandle } = useRowReorder({
@@ -1945,6 +1956,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         setFormulas,
         setConditionalFormats,
         setFrozenColumns,
+        applyGroupFold: (fold: GroupFold | undefined) => setGroupFold(fold ?? startFold),
         setDateFormat,
         setInternalActivePerspectiveId,
         defaultHiddenColumns: initialHiddenColumns,
@@ -1958,7 +1970,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     // The `set*` functions are React state setters (stable by contract) plus
     // `setInternalActivePerspectiveId`; only the data inputs can change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tableRef, baseColumns, savedPerspectives, activePerspectiveId, initialHiddenColumns, defaultGrouping, ownLayoutEnabled, ownBase.save],
+    [tableRef, baseColumns, savedPerspectives, activePerspectiveId, initialHiddenColumns, defaultGrouping, ownLayoutEnabled, ownBase.save, startFold],
   );
 
   /**
@@ -2015,8 +2027,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     setFormulas(next.formulas);
     setConditionalFormats(next.conditionalFormats);
     setFrozenColumns(new Set(next.frozenColumns));
+    setGroupFold(startFold);
     setDateFormat(next.dateFormat);
-  }, [baseViewPerspective, handleSavePerspective, baseColumns, initialHiddenColumns, defaultGrouping]);
+  }, [baseViewPerspective, handleSavePerspective, startFold, baseColumns, initialHiddenColumns, defaultGrouping]);
 
   /**
    * A sort chosen on the DEFAULT tab (header click, column menu) is part of the person's own default view: written to
@@ -2044,6 +2057,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         filters: withoutQuickFilters(filters),
         sorting: rules,
         grouping: groupRules,
+        ...foldToKeep,
         aggregations,
         lookupColumns,
         rollupColumns,
@@ -2056,7 +2070,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       true,
     );
   }, [controlledActiveId, activePerspectiveId, baseViewPerspective, handleSavePerspective, visibleColumns, hiddenColumns,
-    filters, groupRules, aggregations, lookupColumns, rollupColumns, formulas, conditionalFormats, frozenColumns,
+    filters, groupRules, foldToKeep, aggregations, lookupColumns, rollupColumns, formulas, conditionalFormats, frozenColumns,
     dateFormat, viewMode]);
 
   // Header click / column menu land here (the Configure View drawer edits `sortRules` itself and saves with the view).
@@ -2305,6 +2319,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         filters: withoutQuickFilters(filters),
         sorting: sortRules,
         grouping: groupRules,
+        ...foldToKeep,
         aggregations,
         lookupColumns,
         rollupColumns,
@@ -2316,7 +2331,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       true,
     );
   }, [activePerspectiveId, controlledActiveId, savedPerspectives, baseViewPerspective, handleSavePerspective,
-      filters, sortRules, groupRules, aggregations, lookupColumns, rollupColumns, formulas,
+      filters, sortRules, groupRules, foldToKeep, aggregations, lookupColumns, rollupColumns, formulas,
       conditionalFormats, dateFormat, viewMode]);
 
   /**
@@ -2362,6 +2377,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         filters: withoutQuickFilters(filters),
         sorting: sortRules,
         grouping: groupRules,
+        ...foldToKeep,
         aggregations,
         lookupColumns,
         rollupColumns,
@@ -2373,9 +2389,62 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       true,
     );
   }, [activePerspectiveId, controlledActiveId, savedPerspectives, baseViewPerspective,
-      handleSavePerspective, visibleColumns, hiddenColumns, filters, sortRules, groupRules,
+      handleSavePerspective, visibleColumns, hiddenColumns, filters, sortRules, groupRules, foldToKeep,
       aggregations, lookupColumns, rollupColumns, formulas, conditionalFormats, dateFormat,
       viewMode]);
+
+  /**
+   * Fold or open a group. The person's own act, so the view keeps it, silently, like a pinned column: the active saved
+   * view, or their default view (GEPARD-1176: a folder's documents by kind opened with every kind unfolded each time).
+   * Not on a table whose groups start folded by design (`groupsStartCollapsed`, e.g. collections by client): opening
+   * one there is reading, and the next visit starts folded again. The finder's reveal is not saved either.
+   */
+  const handleGroupToggle = useCallback((groupKey: string) => {
+    const next = toggleGroupFold(groupFold, groupKey);
+    setGroupFold(next);
+    if (controlledActiveId === undefined || groupsStartCollapsed) return;
+    const target = activePerspectiveId
+      ? savedPerspectives.find(p => p.id === activePerspectiveId) ?? null
+      : baseViewPerspective;
+    if (target) {
+      handleSavePerspective({ ...target, groupFold: next }, true);
+      return;
+    }
+    if (activePerspectiveId) return; // a named view whose row hasn't loaded — don't invent one
+    ownBaseMintRef.current = true;
+    handleSavePerspective(
+      {
+        id: generatePerspectiveId(),
+        name: BASE_VIEW_PERSPECTIVE_NAME,
+        isBaseView: true,
+        columns: { visible: visibleColumns, hidden: hiddenColumns },
+        filters: withoutQuickFilters(filters),
+        sorting: sortRules,
+        grouping: groupRules,
+        aggregations,
+        lookupColumns,
+        rollupColumns,
+        formulas,
+        conditionalFormats,
+        frozenColumns: [...frozenColumns],
+        groupFold: next,
+        dateFormat,
+        viewMode,
+      },
+      true,
+    );
+  }, [groupFold, groupsStartCollapsed, activePerspectiveId, controlledActiveId, savedPerspectives, baseViewPerspective,
+      handleSavePerspective, visibleColumns, hiddenColumns, filters, sortRules, groupRules, aggregations, lookupColumns,
+      rollupColumns, formulas, conditionalFormats, frozenColumns, dateFormat, viewMode]);
+
+  /**
+   * "Configure view" → Save. The panel knows nothing of the pinned columns and the folded groups, so its save dropped
+   * both from the view; they go in as they are on screen.
+   */
+  const handleConfiguredSave = useCallback((draft: PerspectiveConfig) => {
+    const folded = groupFold.keys.length > 0 || groupFold.all !== groupsStartCollapsed;
+    handleSavePerspective({ ...draft, frozenColumns: [...frozenColumns], ...(folded ? { groupFold } : {}) });
+  }, [handleSavePerspective, frozenColumns, groupFold, groupsStartCollapsed]);
 
   /**
    * Pin or unpin a column. The user's explicit act, so it saves itself — the
@@ -2521,6 +2590,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         filters: withoutQuickFilters(filters),
         sorting: sortRules,
         grouping: groupRules,
+        ...foldToKeep,
         aggregations,
         lookupColumns,
         rollupColumns,
@@ -2541,7 +2611,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     hiddenColumns,
     filters,
     sortRules,
-    groupRules,
+    groupRules, foldToKeep,
     aggregations,
     lookupColumns,
     rollupColumns,
@@ -4672,6 +4742,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       setFormulas(tableDefaultState.formulas);
       setConditionalFormats(tableDefaultState.conditionalFormats);
       setFrozenColumns(new Set(tableDefaultState.frozenColumns));
+      setGroupFold(startFold);
       setViewMode(tableDefaultState.viewMode ?? 'table');
     }
     const node = tableRef.current;
@@ -5089,7 +5160,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
             visualRows: groupingResult.visualRows,
             groupRules,
             collapsedGroups: groupingResult.collapsedGroups,
-            toggleGroup: groupingResult.toggleGroup,
+            toggleGroup: handleGroupToggle,
             selectedRowIds,
             rowKeyColumn: selectionColumnName,
             selectable,
@@ -5190,7 +5261,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                           virtualItem={virtualItem}
                           totalWidth={totalWidth}
                           columns={cols}
-                          onToggle={groupingResult.toggleGroup}
+                          onToggle={handleGroupToggle}
                           selectable={selectable}
                           selected={groupSelected}
                           someSelected={groupSomeSelected}
@@ -5428,7 +5499,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
           onFormulasChange={handleFormulasChange}
           onConditionalFormatsChange={handleConditionalFormatsChange}
           onDateFormatChange={handleDateFormatChange}
-          onSavePerspective={handleSavePerspective}
+          onSavePerspective={handleConfiguredSave}
           activePerspectiveId={activePerspectiveId}
           editingPerspective={savedPerspectives.find((p) => p.id === editingPerspectiveId) ?? null}
           baseViewPerspective={baseViewPerspective}
