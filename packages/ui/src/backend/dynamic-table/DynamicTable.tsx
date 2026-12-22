@@ -123,7 +123,7 @@ import VirtualRow from './components/VirtualRow';
 import GroupHeaderRow from './components/GroupHeaderRow';
 import GroupSummaryRow from './components/GroupSummaryRow';
 import FooterTotalsRow from './components/FooterTotalsRow';
-import ColumnHeaders from './components/ColumnHeaders';
+import ColumnHeaders, { withoutQuickFilters } from './components/ColumnHeaders';
 import BulkActionsBar from './components/BulkActionsBar';
 import ExportMenu from './components/ExportMenu';
 import {
@@ -1062,6 +1062,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   // The config of the view applied (or last followed) under `appliedPerspectiveRef` — what the host's next config for
   // the same view is compared with (#4999 below).
   const appliedViewRef = useRef<PerspectiveConfig | null>(null);
+  // Set when the grid itself mints the person's `__base__` row (first sort, hidden or pinned column, view switch on the
+  // default tab); used once, by the effect below, to recognise that row when it comes back.
+  const ownBaseMintRef = useRef(false);
   useEffect(() => {
     // 0.14.36 (GEPARD-283 sweep, pc2 w1:p1): a host that keeps views may leave the id null on its default tab
     // ("Widok domyślny" — split-view's useSavedViews does, by design). That tab IS the person's own base row when they
@@ -1115,7 +1118,12 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     });
     // The base row the grid itself just wrote (first hidden column, first sort) arrives with what is already on screen:
     // mark it applied and keep the person's live state (their header filters above all) instead of re-applying it.
-    if (baseRow && appliedPerspectiveRef.current === null) {
+    // A host that keeps the default tab's id null hands it back as `baseRow`; one that moves the active id onto the
+    // saved row (useDynamicTablePage) hands it back as that id — the row then carries no header filter (it is not
+    // saved), and applying it would take the funnel's filter off the screen on the person's first sort.
+    const ownMint = ownBaseMintRef.current && perspective?.isBaseView === true;
+    if (perspective?.isBaseView) ownBaseMintRef.current = false;
+    if ((baseRow || ownMint) && appliedPerspectiveRef.current === null) {
       const same = (a: string[], b: string[]) => a.join('|') === b.join('|');
       const sortKey = (rules: SortRule[]) => rules.map((r) => `${r.field}:${r.direction}`).join(',');
       if (same(next.visibleColumns, visibleColumns) && same(next.hiddenColumns, hiddenColumns) && sortKey(next.sortRules) === sortKey(sortRules)) {
@@ -2025,13 +2033,15 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       return;
     }
     if (activePerspectiveId) return;
+    ownBaseMintRef.current = true;
     handleSavePerspective(
       {
         id: generatePerspectiveId(),
         name: BASE_VIEW_PERSPECTIVE_NAME,
         isBaseView: true,
         columns: { visible: visibleColumns, hidden: hiddenColumns },
-        filters,
+        // Without the header funnel's rules: they are temporary (see `withoutQuickFilters`).
+        filters: withoutQuickFilters(filters),
         sorting: rules,
         grouping: groupRules,
         aggregations,
@@ -2279,6 +2289,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       return;
     }
     if (activePerspectiveId) return; // a named view whose row hasn't loaded — don't invent one
+    ownBaseMintRef.current = true;
     handleSavePerspective(
       {
         id: generatePerspectiveId(),
@@ -2289,8 +2300,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         // column drag records a column order and a "Hide field" records a
         // column set; neither is a statement that the user wanted their
         // filters, sorting and grouping thrown away, and writing empty literals
-        // here made it exactly that.
-        filters,
+        // here made it exactly that. The header funnel's rules are the one
+        // exception: they are temporary and stay out of the row.
+        filters: withoutQuickFilters(filters),
         sorting: sortRules,
         grouping: groupRules,
         aggregations,
@@ -2336,6 +2348,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       return;
     }
     if (activePerspectiveId) return; // a named view whose row hasn't loaded — don't invent one
+    ownBaseMintRef.current = true;
     handleSavePerspective(
       {
         id: generatePerspectiveId(),
@@ -2345,7 +2358,8 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         frozenColumns: frozen,
         // Same rule as the column-layout mint: pinning a column is not a
         // statement that the user wanted their filters and sorting discarded.
-        filters,
+        // The header funnel's temporary rules stay out, as there.
+        filters: withoutQuickFilters(filters),
         sorting: sortRules,
         grouping: groupRules,
         aggregations,
@@ -2494,15 +2508,17 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
      * to Grid, and `groupRules` came back `[]`.
      *
      * The switcher's job is to record the MODE. Everything else about the view
-     * belongs to the view and travels unchanged.
+     * belongs to the view and travels unchanged — except the header funnel's
+     * temporary rules, which no silent write keeps.
      */
+    ownBaseMintRef.current = true;
     handleSavePerspective(
       {
         id: generatePerspectiveId(),
         name: BASE_VIEW_PERSPECTIVE_NAME,
         isBaseView: true,
         columns: { visible: visibleColumns, hidden: hiddenColumns },
-        filters,
+        filters: withoutQuickFilters(filters),
         sorting: sortRules,
         grouping: groupRules,
         aggregations,

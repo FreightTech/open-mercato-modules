@@ -21,6 +21,18 @@ import { columnSpacerKey, columnSpacerStyle } from '../utils/columnSpacerStyle';
 export const quickFilterId = (field: string): string => `quick:${field}`;
 
 /**
+ * A rule the header funnel wrote ("Tymczasowy — nie zapisuje się w widoku"). The grid's silent writes of the default
+ * view leave these out (#6434, 22.12: a quick filter came back after F5 because the first silent write of the
+ * person's `__base__` row copied it from the live grid).
+ */
+export const isQuickFilterRow = (row: Pick<FilterRow, 'id'>): boolean =>
+  typeof row.id === 'string' && row.id.startsWith('quick:');
+
+/** The rules of `rows` that belong in a saved view: all but the header funnel's. Same array when there are none. */
+export const withoutQuickFilters = (rows: FilterRow[]): FilterRow[] =>
+  rows.some(isQuickFilterRow) ? rows.filter((row) => !isQuickFilterRow(row)) : rows;
+
+/**
  * Columns the header funnel is offered on. Calculated columns are excluded: they
  * are evaluated in the browser after the page arrives, so a server-side
  * `is_any_of` on `formula__x` matches nothing and would silently empty the grid.
