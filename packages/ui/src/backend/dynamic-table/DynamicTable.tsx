@@ -751,6 +751,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     formatGroupValue,
     groupRowActions,
     groupsStartCollapsed = false,
+    rememberGroupFold = false,
     groupHeaderMinimal = false,
     hideSearch = false,
     hideAddRowButton = false,
@@ -1009,7 +1010,10 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   const [groupRules, setGroupRules] = useState<GroupRule[]>(initialState.groupRules);
   // Which groups are folded: the view's own, or the table's start when the view says nothing (GEPARD-1176).
   const startFold = useMemo<GroupFold>(() => ({ all: groupsStartCollapsed, keys: [] }), [groupsStartCollapsed]);
-  const [groupFold, setGroupFold] = useState<GroupFold>(initialState.groupFold ?? startFold);
+  // Only a table that asks for it (`rememberGroupFold`) keeps the folding in its views. Anywhere else it is this visit's
+  // alone: a group folded in one offer or folder must not hide the lines or the costs of the next one.
+  const keepsFold = rememberGroupFold && !groupsStartCollapsed;
+  const [groupFold, setGroupFold] = useState<GroupFold>((keepsFold ? initialState.groupFold : undefined) ?? startFold);
   /**
    * How this table draws its rows. Held EXACTLY like `groupRules` — seeded from
    * the active perspective, dispatched upward in PERSPECTIVE_CHANGE, persisted
@@ -1144,7 +1148,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     setSortRules(next.sortRules);
     setGroupRules(next.groupRules);
     setViewMode(next.viewMode ?? 'table');
-    setGroupFold(next.groupFold ?? startFold);
+    if (keepsFold) setGroupFold(next.groupFold ?? startFold);
     setAggregations(next.aggregations);
     setLookupColumns(next.lookupColumns);
     setRollupColumns(next.rollupColumns);
@@ -1438,8 +1442,8 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   const isGrouped = groupingResult.visualRows !== null;
   // What a first write of the default view takes along; nothing while no group was folded or opened.
   const foldToKeep = useMemo(
-    () => (!groupsStartCollapsed && (groupFold.all || groupFold.keys.length > 0) ? { groupFold } : {}),
-    [groupFold, groupsStartCollapsed],
+    () => (keepsFold && (groupFold.all || groupFold.keys.length > 0) ? { groupFold } : {}),
+    [groupFold, keepsFold],
   );
 
   // 0.14.58 (sheet mode) — the ⋮⋮ row handle. Off while grouped: there a data index is not a position on screen.
@@ -1956,7 +1960,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
         setFormulas,
         setConditionalFormats,
         setFrozenColumns,
-        applyGroupFold: (fold: GroupFold | undefined) => setGroupFold(fold ?? startFold),
+        applyGroupFold: keepsFold ? (fold: GroupFold | undefined) => setGroupFold(fold ?? startFold) : undefined,
         setDateFormat,
         setInternalActivePerspectiveId,
         defaultHiddenColumns: initialHiddenColumns,
@@ -1970,7 +1974,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     // The `set*` functions are React state setters (stable by contract) plus
     // `setInternalActivePerspectiveId`; only the data inputs can change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tableRef, baseColumns, savedPerspectives, activePerspectiveId, initialHiddenColumns, defaultGrouping, ownLayoutEnabled, ownBase.save, startFold],
+    [tableRef, baseColumns, savedPerspectives, activePerspectiveId, initialHiddenColumns, defaultGrouping, ownLayoutEnabled, ownBase.save, startFold, keepsFold],
   );
 
   /**
@@ -2027,9 +2031,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     setFormulas(next.formulas);
     setConditionalFormats(next.conditionalFormats);
     setFrozenColumns(new Set(next.frozenColumns));
-    setGroupFold(startFold);
+    if (keepsFold) setGroupFold(startFold);
     setDateFormat(next.dateFormat);
-  }, [baseViewPerspective, handleSavePerspective, startFold, baseColumns, initialHiddenColumns, defaultGrouping]);
+  }, [baseViewPerspective, handleSavePerspective, startFold, keepsFold, baseColumns, initialHiddenColumns, defaultGrouping]);
 
   /**
    * A sort chosen on the DEFAULT tab (header click, column menu) is part of the person's own default view: written to
@@ -2397,12 +2401,12 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
    * Fold or open a group. The person's own act, so the view keeps it, silently, like a pinned column: the active saved
    * view, or their default view (GEPARD-1176: a folder's documents by kind opened with every kind unfolded each time).
    * Not on a table whose groups start folded by design (`groupsStartCollapsed`, e.g. collections by client): opening
-   * one there is reading, and the next visit starts folded again. The finder's reveal is not saved either.
+   * one there is reading, and the next visit starts folded again. Nor on one that did not ask for it (`rememberGroupFold`). The finder's reveal is not saved either.
    */
   const handleGroupToggle = useCallback((groupKey: string) => {
     const next = toggleGroupFold(groupFold, groupKey);
     setGroupFold(next);
-    if (controlledActiveId === undefined || groupsStartCollapsed) return;
+    if (controlledActiveId === undefined || !keepsFold) return;
     const target = activePerspectiveId
       ? savedPerspectives.find(p => p.id === activePerspectiveId) ?? null
       : baseViewPerspective;
@@ -2433,7 +2437,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       },
       true,
     );
-  }, [groupFold, groupsStartCollapsed, activePerspectiveId, controlledActiveId, savedPerspectives, baseViewPerspective,
+  }, [groupFold, keepsFold, activePerspectiveId, controlledActiveId, savedPerspectives, baseViewPerspective,
       handleSavePerspective, visibleColumns, hiddenColumns, filters, sortRules, groupRules, aggregations, lookupColumns,
       rollupColumns, formulas, conditionalFormats, frozenColumns, dateFormat, viewMode]);
 
@@ -4741,7 +4745,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       setFormulas(tableDefaultState.formulas);
       setConditionalFormats(tableDefaultState.conditionalFormats);
       setFrozenColumns(new Set(tableDefaultState.frozenColumns));
-      setGroupFold(startFold);
+      if (keepsFold) setGroupFold(startFold);
       setViewMode(tableDefaultState.viewMode ?? 'table');
     }
     const node = tableRef.current;

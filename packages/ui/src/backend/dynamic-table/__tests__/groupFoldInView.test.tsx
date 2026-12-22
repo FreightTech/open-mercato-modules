@@ -7,6 +7,8 @@ import { render, act, fireEvent, waitFor } from '@testing-library/react'
 import { I18nProvider } from '@open-mercato/shared/lib/i18n/context'
 import DynamicTable from '../DynamicTable'
 import { TableEvents } from '../types/index'
+import { apiCall } from '@freighttech/ui/backend/utils/apiCall'
+import { __resetOwnBaseViewCache } from '../hooks/useOwnBaseView'
 import type { ColumnDef } from '../types/index'
 import type { PerspectiveConfig, PerspectiveSaveEvent } from '../types/perspective'
 import { GROUP_FOLD_MAX_KEYS, isGroupFolded, parseGroupFold, toggleGroupFold } from '../types/grouping'
@@ -58,7 +60,7 @@ function mount(opts: { saved?: PerspectiveConfig[]; active?: string | null; data
     return React.createElement(DynamicTable as any, {
       data, columns, tableRef, height: 400, tableId: 'host.table', defaultGrouping: byKind,
       ...(opts.controlled === false ? {} : { savedPerspectives: saved, activePerspectiveId: active }),
-      uiConfig: opts.ui,
+      uiConfig: { rememberGroupFold: true, ...opts.ui },
     })
   }
   const utils = render(React.createElement(I18nProvider as any, { locale: 'en', dict: {} }, React.createElement(Host)))
@@ -135,6 +137,67 @@ describe('folded groups are part of the view', () => {
     await fold(container, 'Invoice')
     expect(folded(container, 'Invoice')).toBe(false)
     expect(saves).toHaveLength(0)
+  })
+})
+
+describe('a table whose page keeps no views (an offer’s price lines, a drawer)', () => {
+  const call = apiCall as unknown as jest.Mock
+  const writes = () => call.mock.calls.filter(([url, init]) => String(url).startsWith('/api/perspectives/') && init?.method && init.method !== 'GET')
+  const answer = (perspectives: unknown[]) => {
+    __resetOwnBaseViewCache()
+    call.mockReset()
+    call.mockResolvedValue({ ok: true, status: 200, result: { perspectives, rolePerspectives: [], roles: [] } })
+  }
+
+  it('folds on screen, writes nothing, and the next one opens with every group open', async () => {
+    answer([])
+    const first = mount({ controlled: false, ui: { rememberGroupFold: undefined } })
+    await waitFor(() => expect(call).toHaveBeenCalled())
+    await fold(first.container, 'Invoice')
+    expect(folded(first.container, 'Invoice')).toBe(true)
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(folded(first.container, 'Invoice')).toBe(true)
+    expect(writes()).toHaveLength(0)
+    first.unmount()
+    const next = mount({ controlled: false, ui: { rememberGroupFold: undefined } })
+    await waitFor(() => expect(header(next.container, 'Invoice')).not.toBeNull())
+    expect(folded(next.container, 'Invoice')).toBe(false)
+  })
+
+  it('a fold already stored in the person’s own layout is not applied', async () => {
+    const stored = reloaded(view('own', { isBaseView: true, columns: { visible: ['name', 'kind'], hidden: [] }, groupFold: { all: true, keys: [] } }))
+    answer([{ id: 'own', name: '__base__', tableId: 'host.table', settings: JSON.parse(JSON.stringify(dynamicTableToApi(stored))), isDefault: false, createdAt: '2026-01-01T00:00:00Z' }])
+    const { container } = mount({ controlled: false, ui: { rememberGroupFold: undefined } })
+    await waitFor(() => expect([...container.querySelectorAll('th.hot-col-header')].map((h) => h.textContent?.trim()).filter(Boolean)[0]).toBe('Name'))
+    expect(folded(container, 'Invoice') || folded(container, 'Photo')).toBe(false)
+  })
+})
+
+describe('a table with views that did not ask to remember the folding (a folder’s Finanse)', () => {
+  const off = { rememberGroupFold: undefined }
+
+  it('folds on screen and saves nothing', async () => {
+    const { container, saves } = mount({ saved: [view('a')], active: 'a', ui: off })
+    await fold(container, 'Invoice')
+    expect(folded(container, 'Invoice')).toBe(true)
+    expect(saves).toHaveLength(0)
+  })
+
+  it('a folding stored in a view is not applied, on opening or on switching to it', async () => {
+    const all = { groupFold: { all: true, keys: [] } }
+    const { container, api } = mount({ saved: [view('a', all), view('b', all)], active: 'a', ui: off })
+    await waitFor(() => expect(header(container, 'Invoice')).not.toBeNull())
+    expect(folded(container, 'Invoice') || folded(container, 'Photo')).toBe(false)
+    act(() => api.activate('b'))
+    expect(folded(container, 'Invoice') || folded(container, 'Photo')).toBe(false)
+  })
+
+  it('"Save view" does not take the folding on screen', async () => {
+    const { container, saves } = mount({ saved: [view('a')], active: 'a', ui: off })
+    await fold(container, 'Invoice')
+    await configureAndSave('a')
+    expect(saves).toHaveLength(1)
+    expect(saves[0].perspective.groupFold).toBeUndefined()
   })
 })
 
