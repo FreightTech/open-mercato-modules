@@ -873,6 +873,12 @@ export interface TableUIConfig {
   groupRowActions?: (ctx: GroupRowActionContext) => GroupRowAction[];
   /** Groups start folded: only their headings show until one is opened (FMS: Monitoring by client). */
   groupsStartCollapsed?: boolean;
+  /**
+   * Folded groups are part of the view: kept with it and there on the next visit (a folder's documents by kind,
+   * GEPARD-1176). Off by default — the same table on the next record would hide that record's rows. No effect together
+   * with `groupsStartCollapsed`.
+   */
+  rememberGroupFold?: boolean;
   /** A group heading shows only its value — no field label, no row count (the host's note says it). */
   groupHeaderMinimal?: boolean;
   /** Enable fullscreen toggle button. Default: false */
