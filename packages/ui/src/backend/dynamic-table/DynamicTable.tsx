@@ -2442,9 +2442,8 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
    * both from the view; they go in as they are on screen.
    */
   const handleConfiguredSave = useCallback((draft: PerspectiveConfig) => {
-    const folded = groupFold.keys.length > 0 || groupFold.all !== groupsStartCollapsed;
-    handleSavePerspective({ ...draft, frozenColumns: [...frozenColumns], ...(folded ? { groupFold } : {}) });
-  }, [handleSavePerspective, frozenColumns, groupFold, groupsStartCollapsed]);
+    handleSavePerspective({ ...draft, frozenColumns: [...frozenColumns], ...foldToKeep });
+  }, [handleSavePerspective, frozenColumns, foldToKeep]);
 
   /**
    * Pin or unpin a column. The user's explicit act, so it saves itself — the
