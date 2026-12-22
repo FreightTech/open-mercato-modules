@@ -27,6 +27,7 @@ import {
   LookupColumnRef,
 } from '../types/perspective';
 import type { GroupRule, AggregationRule } from '../types/grouping';
+import { isFilterRuleActive } from '../types/filters';
 import type { RollupColumnRef } from '../types/rollup';
 import type { ConditionalFormatRule } from '../utils/conditionalFormat';
 import type { FormulaColumnRef } from '../formula/types';
@@ -298,7 +299,12 @@ export function createPerspectiveHandlers({
    * after a header drag, where one "Perspective saved" per dragged column would
    * be noise rather than feedback.
    */
-  const handleSavePerspective = (perspective: PerspectiveConfig, silent = false) => {
+  const handleSavePerspective = (draft: PerspectiveConfig, silent = false) => {
+    // Every save of a view passes here (the drawer, a column drag, the mode switch, a pin). A condition still
+    // waiting for its value filters nothing, so the view does not keep it as a filter (GEPARD-1144).
+    const perspective: PerspectiveConfig = Array.isArray(draft.filters) && !draft.filters.every(isFilterRuleActive)
+      ? { ...draft, filters: draft.filters.filter(isFilterRuleActive) }
+      : draft;
     // Dispatch save event with full perspective data ready for API
     dispatch<PerspectiveSaveEvent>(
       tableRef.current as HTMLElement,

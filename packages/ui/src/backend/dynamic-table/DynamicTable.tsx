@@ -140,6 +140,7 @@ import Debugger from './components/Debugger';
 import FullscreenOverlay from './components/FullscreenOverlay';
 import { Maximize2, FunnelX, LayoutGrid, Replace } from 'lucide-react';
 import { generateSortRuleId, generatePerspectiveId, BASE_VIEW_PERSPECTIVE_NAME } from './types/perspective';
+import { isFilterRuleActive } from './types/filters';
 import { useAnnotations, annotationKey, annotationForRow, rowAnnotationKey } from './hooks/useAnnotations';
 import { readCommentLink, withoutCommentLink } from './utils/commentLink';
 import type { AnnotationComment } from './hooks/useAnnotations';
@@ -1000,6 +1001,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   const [visibleColumns, setVisibleColumns] = useState<string[]>(initialState.visibleColumns);
   const [hiddenColumns, setHiddenColumns] = useState<string[]>(initialState.hiddenColumns);
   const [filters, setFilters] = useState<FilterRow[]>(initialState.filters);
+  // Conditions that actually narrow the rows. One still waiting for its value (added in "Configure view" and left
+  // empty) filters nothing, so the toolbar neither names nor counts it (GEPARD-1144).
+  const activeFilterCount = useMemo(() => filters.filter(isFilterRuleActive).length, [filters]);
   const [sortRules, setSortRules] = useState<SortRule[]>(initialState.sortRules);
   const [groupRules, setGroupRules] = useState<GroupRule[]>(initialState.groupRules);
   /**
@@ -4828,7 +4832,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                 for the whole grid, and the one-click way back to everything.
                 These rules are TEMPORARY and are never written to the saved
                 view (A2/D6). */}
-            {filters.length > 0 && (
+            {activeFilterCount > 0 && (
               <button
                 type="button"
                 className="hot-clear-filters-btn"
@@ -4842,7 +4846,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                 <FunnelX className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="text-body-regular-xs">
                   {t('dynamicTable.quickFilter.clearAll', 'Clear all filters ({count})', {
-                    count: filters.length,
+                    count: activeFilterCount,
                   })}
                 </span>
               </button>
@@ -5079,7 +5083,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
             searchQuery,
             filters,
             setFilters: handleFiltersChange,
-            filterCount: filters.length,
+            filterCount: activeFilterCount,
             clearSearch: handleClearSearch,
             clearFilters: handleFiltersChange ? () => handleFiltersChange([]) : undefined,
           })
@@ -5327,7 +5331,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
               : <EmptyState
                   emptyMessage={emptyMessage}
                   searchQuery={searchQuery}
-                  filterCount={filters.length}
+                  filterCount={activeFilterCount}
                   onClearSearch={handleClearSearch}
                   onClearFilters={handleFiltersChange ? () => handleFiltersChange([]) : undefined}
                 />)}

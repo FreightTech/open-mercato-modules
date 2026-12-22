@@ -5,6 +5,7 @@ import { ColumnDef, FilterRow, LoadFilterSuggestions } from '../types/index';
 import {
   FilterOperator,
   getOperatorsForType,
+  isFilterRuleActive,
   needsValueInput,
   needsMultipleValues,
   needsRangeValues,
@@ -155,9 +156,13 @@ const ConfigureViewFilters: React.FC<ConfigureViewFiltersProps> = ({
             // free-text box — otherwise users type the badge label and it never
             // matches the raw value stored in the DB.
             const columnOptions = (!isRange && !isDate && !isRelative) ? getColumnOptions(column) : null;
+            // A condition without its value filters nothing and is not saved with the view — say so on the row
+            // instead of letting it pass for a working filter (GEPARD-1144).
+            const missingValue = !isFilterRuleActive(row);
 
             return (
-              <div key={row.id} className="hot-config-filter-row">
+              <React.Fragment key={row.id}>
+              <div className="hot-config-filter-row" data-filter-incomplete={missingValue ? '' : undefined}>
                 <SelectMenu
                   value={row.field}
                   onChange={(next) => handleFieldChange(row.id, next)}
@@ -311,6 +316,12 @@ const ConfigureViewFilters: React.FC<ConfigureViewFiltersProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
+              {missingValue && (
+                <span className="hot-config-filter-missing text-body-regular-xs" data-filter-missing={row.id}>
+                  {t('dynamicTable.filter.fillValue', 'Fill in a value')}
+                </span>
+              )}
+              </React.Fragment>
             );
           })}
         </>
