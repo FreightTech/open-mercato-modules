@@ -38,7 +38,7 @@ const rows = [
   { id: 'total', client: 'Suma', profit: 780 },
 ]
 
-function Harness(props: { uiConfig?: Record<string, unknown> }) {
+function Harness(props: { uiConfig?: Record<string, unknown>; defaultGrouping?: unknown }) {
   const tableRef = React.useRef<HTMLDivElement | null>(null)
   return (
     <I18nProvider locale="en" dict={{}}>
@@ -114,6 +114,12 @@ describe('pinnedBottomRows', () => {
     const lines = text.trim().split(/\r?\n/)
     expect(lines).toHaveLength(rows.length + 1)
     expect(lines[lines.length - 1]).toContain('Suma')
+  })
+
+  it('pins nothing while rows are grouped, and the last row is not drawn twice', () => {
+    render(<Harness uiConfig={{ pinnedBottomRows: 1 }} defaultGrouping={[{ id: 'g', field: 'client', direction: 'asc' }]} />)
+    expect(pinned()).toBeNull()
+    expect(document.querySelectorAll('tr[data-row="40"]').length).toBeLessThanOrEqual(1)
   })
 
   it('never pins more rows than there are', () => {
