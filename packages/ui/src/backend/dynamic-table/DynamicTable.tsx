@@ -780,6 +780,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     cellMerge,
     stretchColumns = true,
     onRowMove,
+    pinnedBottomRows = 0,
     bulkBarPlacement = 'header',
     bulkActions,
     selectionFollowsData = false,
@@ -1676,7 +1677,9 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
   const pageAggregateBreakdowns = pageAggregates?.breakdowns;
 
   // When grouped, virtualizer count is visual rows length; otherwise original row count
-  const virtualizerCount = isGrouped ? groupingResult.visualRows!.length : rowCount;
+  // 0.14.70 — pinned rows are the last ones of `data`, drawn below the virtualised body (never while grouped).
+  const pinnedCount = isGrouped ? 0 : Math.max(0, Math.min(Math.floor(pinnedBottomRows) || 0, rowCount));
+  const virtualizerCount = isGrouped ? groupingResult.visualRows!.length : rowCount - pinnedCount;
 
   // Row height is the user's density level — the designer's Roomy 48 /
   // Medium 44 / Tight 34, Tight by default. The legacy `density` prop no
@@ -2799,14 +2802,18 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
       // always under the pointer, hence visible, so a drag never auto-scrolls.
       const scroller = tableRef.current;
       const rowEl = scroller?.querySelector<HTMLElement>(`tr[data-row="${target}"]`);
+      // 0.14.70 — a pinned row is always in view; the rows above it end where the pinned block begins.
+      if (rowEl?.closest('.hot-pinned-bottom')) return;
       if (scroller && rowEl) {
         const view = scroller.getBoundingClientRect();
         const header = scroller.querySelector<HTMLElement>('.hot-headers-sticky');
         const footer = scroller.querySelector<HTMLElement>('.hot-footer-totals');
+        const pinned = scroller.querySelector<HTMLElement>('.hot-pinned-bottom');
         const bandTop = Math.max(view.top, header ? header.getBoundingClientRect().bottom : view.top);
         const bandBottom =
           view.top + scroller.clientHeight -
-          (footer && getComputedStyle(footer).position === 'sticky' ? footer.offsetHeight : 0);
+          (footer && getComputedStyle(footer).position === 'sticky' ? footer.offsetHeight : 0) -
+          (pinned ? pinned.offsetHeight : 0);
         const row = rowEl.getBoundingClientRect();
         if (row.top < bandTop) scroller.scrollTop -= bandTop - row.top;
         else if (row.bottom > bandBottom) scroller.scrollTop += row.bottom - bandBottom;
@@ -5396,6 +5403,70 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                 })}
               </tbody>
             </table>
+
+            {/* 0.14.70 — pinned rows (a report's total): the last `pinnedCount` rows of `data`, outside the virtualiser
+                and sticky to the bottom of the scroller like the header is to the top, so a long list never hides
+                them. Same VirtualRow, so the columns' renderers, formats and alignment are the ones every row uses. */}
+            {pinnedCount > 0 && (
+              <div
+                className="hot-pinned-bottom"
+                data-pinned-bottom={pinnedCount}
+                style={{
+                  position: 'sticky',
+                  bottom: 0,
+                  zIndex: 4,
+                  width: `${totalWidth}px`,
+                  background: 'var(--m3-surface-container-lowest)',
+                  borderTop: '1px solid var(--m3-outline-variant)',
+                }}
+              >
+                <table className="hot-table" style={{ width: `${totalWidth}px` }}>
+                  <tbody style={{ display: 'block', height: `${pinnedCount * dataRowHeight}px`, position: 'relative' }}>
+                    {Array.from({ length: pinnedCount }, (_, k) => {
+                      const index = rowCount - pinnedCount + k;
+                      const item = { index, key: `pinned-${index}`, start: k * dataRowHeight, end: (k + 1) * dataRowHeight, size: dataRowHeight, lane: 0 };
+                      return (
+                        <VirtualRow
+                          key={item.key}
+                          rowIndex={index}
+                          columns={cols}
+                          virtualRow={item}
+                          rowHeaders={rowHeaders}
+                          leftOffsets={effectiveLeftOffsets}
+                          lastFrozenColumnKey={lastFrozenColumnKey}
+                          rightOffsets={rightOffsets}
+                          actionsColumnWidth={actionsColumnWidth}
+                          showActionsColumn={showActionsColumn}
+                          totalWidth={totalWidth}
+                          storeRevision={storeRevision}
+                          onSaveNewRow={handleSaveNewRow}
+                          onCancelNewRow={handleCancelNewRow}
+                          onRowHeaderDoubleClick={handleRowHeaderDoubleClick}
+                          onCellSave={handleCellSave}
+                          onCellContextMenu={handleCellContextMenu}
+                          actionsRenderer={actionsRenderer}
+                          showRowActionsMenu={showRowActionsMenu}
+                          rowActions={rowActions}
+                          onRowActionsMenu={handleRowActionsMenu}
+                          highlightedRowId={highlightedRowId}
+                          idColumnName={idColumnName}
+                          rowKeyColumn={selectionColumnName}
+                          annotations={enableComments ? annotations : undefined}
+                          commentsEnabled={enableComments && !!commentsEntityType}
+                          annotationKeyAt={enableComments ? cellAnnotationKeyAt : undefined}
+                          selectable={selectable}
+                          selectedRowIds={selectedRowIds}
+                          onToggleRowSelect={handleToggleRowSelect}
+                          compiledFormats={compiledFormats}
+                          columnWindow={columnVirtualizer}
+                          minRowHeight={dataRowHeight}
+                        />
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             {/* Ledger 2.20 — the zero-result state.
                 A search that matches nothing used to leave the header row and
