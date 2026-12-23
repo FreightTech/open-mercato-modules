@@ -960,6 +960,13 @@ export interface TableUIConfig {
    */
   onRowMove?: (fromIndex: number, toIndex: number) => void;
   /**
+   * 0.14.70 — the last N rows of `data` stay at the bottom of the scroll area (a report's total row), drawn with the
+   * same columns, renderers and formats as every other row, outside the row virtualiser so they never scroll away.
+   * They are still rows of `data` (selection, copy, export see them); the host keeps them last. Ignored while rows
+   * are grouped. @default 0
+   */
+  pinnedBottomRows?: number;
+  /**
    * 0.14.58 (GEPARD-1129) — where the selection bar shows on a grid with column headers. `'header'` (default): over
    * the header row, taking its place, so nothing moves. `'above'`: a band above the table, the column headers stay
    * visible; the bar reads 'Selected: N' (`dynamicTable.bulk.selectedCount`) and ends with a 'Deselect' button
