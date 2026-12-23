@@ -100,9 +100,9 @@ describe("headerClick: 'sort'", () => {
     expect(sorts.map((s) => [s.columnName, s.direction])).toEqual([['revenue', 'desc']])
   })
 
-  it('does not sort from the funnel or the ⋮', () => {
+  it('does not sort from the funnel, the ⋮ or the width grip', () => {
     render(<Harness headerClick="sort" />)
-    for (const control of ['.hot-col-funnel', '.hot-col-kebab']) {
+    for (const control of ['.hot-col-funnel', '.hot-col-kebab', '.hot-col-resize-handle']) {
       const el = header('Client').querySelector(control) as HTMLElement
       expect(el).not.toBeNull()
       press(el)
