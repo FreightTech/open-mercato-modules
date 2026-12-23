@@ -531,7 +531,8 @@
    grid and rows scrolled through the strip below it. A footer table drops
    that padding: the totals line is the last visible line, and the overlay
    scrollbar crosses it only while a horizontal scroll is in progress. */
-.hot-appearance-v2 .hot-virtual-container:has(> .hot-footer-totals) {
+.hot-appearance-v2 .hot-virtual-container:has(> .hot-footer-totals),
+.hot-appearance-v2 .hot-virtual-container:has(> .hot-pinned-bottom) {
   padding-bottom: 0;
 }
 
