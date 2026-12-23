@@ -143,6 +143,7 @@ const VirtualRow: React.FC<VirtualRowProps> = memo(
     const t = useT();
     const rowActionsLabel = t('dynamicTable.rowActions', 'Row actions');
     const selectRowLabel = t('dynamicTable.selection.row', 'Select row');
+    const cancelRowLabel = t('dynamicTable.newRow.cancel', 'Cancel');
     const store = useCellStore();
     // Only this row's slice of the selection — see useRowRangeState.
     const rowRange = useRowRangeState(rowIndex);
@@ -293,6 +294,7 @@ const VirtualRow: React.FC<VirtualRowProps> = memo(
           <RowHeaderCell
             row={rowIndex}
             selectLabel={selectRowLabel}
+            cancelLabel={cancelRowLabel}
             isNewRow={isNewRow}
             isInRowRange={!!isInRowRange}
             rowRangeEdges={rowRangeEdges}

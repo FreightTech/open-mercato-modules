@@ -59,6 +59,11 @@ export interface ColumnHeadersProps {
   /** Modern layout: enable built-in column header click menu */
   modernLayout?: boolean;
   /**
+   * 0.14.71 — `uiConfig.headerClick: 'sort'`: a plain click on a header sorts by it (the host passes the cycle);
+   * Shift+click still selects the column, a drag still moves it, and a double click no longer opens the menu.
+   */
+  onHeaderSortClick?: (colIndex: number) => void;
+  /**
    * 0.14.36 (owner 15.11, GEPARD-283: every DynamicTable can hide a column, remembers it and offers it back). A table
    * with `uiConfig.disableBuiltinColumnMenu` keeps its classic header (⇅ sort button, double-click → the host's column
    * actions) and gets only a ⋮ with the layout essentials: sort, hide, "Pokaż ukryte kolumny", "Przywróć domyślny…" and
@@ -247,6 +252,7 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
     onMouseDown,
     onMouseMove,
     modernLayout = false,
+    onHeaderSortClick,
     minimalColumnMenu = false,
     onSortAsc,
     onSortDesc,
@@ -281,6 +287,8 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
     const store = useCellStore();
     const selection = useSelection();
     const [headerMenu, setHeaderMenu] = useState<HeaderMenuState | null>(null);
+    /** 0.14.71 — set when the last mouseup ended a column drag, so its click does not sort. */
+    const draggedRef = useRef(false);
     const [quickFilter, setQuickFilter] = useState<QuickFilterState | null>(null);
     const getSuggestionLoader = useFieldSuggestionLoader(loadFilterSuggestions);
 
@@ -390,6 +398,7 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
         if (target.closest('.hot-col-resize-handle, .hot-col-funnel, .hot-col-kebab, .hot-col-sort-btn')) return;
         const startX = e.clientX;
         const startY = e.clientY;
+        draggedRef.current = false;
         setReorderState({ from: colIndex, insertAt: colIndex, active: false, invalid: false });
 
         const scroller = headersElRef.current?.closest<HTMLElement>('.hot-virtual-container') ?? null;
@@ -449,6 +458,8 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
           document.removeEventListener('mouseup', onUp, true);
           document.removeEventListener('keydown', onKey, true);
           const current = reorderRef.current;
+          // A drag is not a click: the header's click that follows the mouseup must not sort.
+          draggedRef.current = !!current?.active;
           setReorderState(null);
           if (!commit || !current || !current.active || current.invalid) return;
           // `insertAt` is a slot in the PRE-move array; lifting the source out
@@ -655,7 +666,13 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
         <th
           key={col.data}
           className={`hot-col-header ${modernLayout ? 'hot-col-header-modern' : ''}`}
-          onDoubleClick={plain ? undefined : modernLayout ? (e) => handleHeaderClick(e, colIndex) : (e) => onDoubleClick(e, colIndex)}
+          onDoubleClick={plain || onHeaderSortClick ? undefined : modernLayout ? (e) => handleHeaderClick(e, colIndex) : (e) => onDoubleClick(e, colIndex)}
+          onClick={onHeaderSortClick && !plain ? (e) => {
+            // A double click sends click (detail 1), click (detail 2), dblclick: only the first one sorts.
+            if (e.shiftKey || e.button !== 0 || e.detail > 1 || draggedRef.current) return;
+            if ((e.target as HTMLElement).closest('.hot-col-resize-handle, .hot-col-funnel, .hot-col-kebab, .hot-col-sort-btn')) return;
+            onHeaderSortClick(colIndex);
+          } : undefined}
           onMouseDown={onColumnReorder ? (e) => beginReorder(e, colIndex) : undefined}
           style={headerStyle}
           data-col={colIndex}

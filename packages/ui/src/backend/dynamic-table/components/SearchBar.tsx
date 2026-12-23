@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useT } from '@open-mercato/shared/lib/i18n/context';
 import { dispatch } from '../events/events';
 import { TableEvents, SearchEvent } from '../types/index';
 import type { SearchSuggestionsRenderer } from '../types/index';
@@ -54,6 +55,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
   renderSuggestions,
   initialValue,
 }) => {
+  const t = useT();
   const [searchValue, setSearchValue] = useState(initialValue ?? '');
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -297,8 +299,8 @@ const SearchBar: React.FC<SearchBarProps> = ({
           <button
             onClick={handleClear}
             className="search-clear-btn"
-            aria-label="Clear search"
-            title="Clear search"
+            aria-label={t('dynamicTable.empty.clearSearch', 'Clear search')}
+            title={t('dynamicTable.empty.clearSearch', 'Clear search')}
             type="button"
             data-search-clear=""
           >

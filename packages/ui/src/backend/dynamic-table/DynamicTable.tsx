@@ -63,6 +63,7 @@ import {
   SortState,
   FilterRow,
   TableEvents,
+  ColumnSortEvent,
   FilterChangeEvent,
   PaginationProps,
   ContextMenuAction,
@@ -781,6 +782,8 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     stretchColumns = true,
     onRowMove,
     pinnedBottomRows = 0,
+    csvStyle,
+    headerClick = 'select',
     bulkBarPlacement = 'header',
     bulkActions,
     selectionFollowsData = false,
@@ -2108,6 +2111,27 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [store, cols, tableRef, sortState, handleSortDirectionChange, columnActions],
   );
+  // 0.14.71 — `headerClick: 'sort'`: numbers start high → low, text A → Z; the second click reverses, the third clears.
+  const handleHeaderSortClick = useCallback(
+    (colIndex: number) => {
+      const col = cols[colIndex];
+      if (!col) return;
+      const first: 'asc' | 'desc' = col.type === 'numeric' ? 'desc' : 'asc';
+      const next: 'asc' | 'desc' | null =
+        sortState.columnIndex !== colIndex || sortState.direction === null
+          ? first
+          : sortState.direction === first
+            ? (first === 'asc' ? 'desc' : 'asc')
+            : null;
+      handleSortDirectionChange(colIndex, next);
+      dispatch<ColumnSortEvent>(tableRef.current as HTMLElement, TableEvents.COLUMN_SORT, {
+        columnIndex: colIndex,
+        columnName: col.data,
+        direction: next,
+      });
+    },
+    [cols, sortState, handleSortDirectionChange, tableRef],
+  );
   // `handleRowHeaderDoubleClick` is a `VirtualRow` prop — memoised for the same
   // reason as the cell handlers. NOTE: `rowActions` is consumer-supplied; a
   // consumer that passes an inline arrow re-creates this every render, and also
@@ -3140,7 +3164,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     const stem = exportFileName?.trim() || slugifyFileName(displayTableName);
     try {
       if (format === 'csv') {
-        const blob = new Blob([toCsv(table)], { type: 'text/csv;charset=utf-8' });
+        const blob = new Blob([toCsv(table, csvStyle)], { type: 'text/csv;charset=utf-8' });
         downloadBlob(blob, `${stem}.csv`);
       } else {
         const XLSX = await import('xlsx');
@@ -3150,7 +3174,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     } catch {
       flash(t('dynamicTable.export.failed', 'Could not export'), 'error');
     }
-  }, [exportFileName, displayTableName, t]);
+  }, [exportFileName, displayTableName, t, csvStyle]);
 
   // Toolbar export: THE VIEW (G23.38, GT 23.10 [01:27:03]–[01:28:05] "ten
   // widok, który widzicie, to to powinno być eksport … żeby tam się dało
@@ -4957,7 +4981,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
               <button
                 onClick={handleAddRow}
                 className="hot-add-row-btn"
-                title="Add new row"
+                title={t('dynamicTable.toolbar.addRow', 'Add new row')}
               >
                 +
               </button>
@@ -4989,7 +5013,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                 )}
                 {!hideDensityControl && <DensityControl variant="toolbar" tableKey={tableId} />}
                 {enableFullscreen && !isFullscreen && (
-                  <button onClick={handleEnterFullscreen} className="fullscreen-toggle-btn" title="Enter fullscreen">
+                  <button onClick={handleEnterFullscreen} className="fullscreen-toggle-btn" title={t('dynamicTable.toolbar.fullscreen', 'Fullscreen')}>
                     <Maximize2 className="w-4 h-4" />
                   </button>
                 )}
@@ -5200,7 +5224,12 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                 onSort={handleColumnSort}
                 onResizeStart={(e, colIndex) => { userResizedColsRef.current.add(colIndex); handleResizeStart(e, colIndex); }}
                 onDoubleClick={handleColumnHeaderDoubleClick}
-                onMouseDown={(e) => handleColumnHeaderMouseDown(e, dragHandlers.handleDragStart)}
+                onMouseDown={(e) => {
+                  // 0.14.71 — a header that sorts on click selects its column only with Shift.
+                  if (headerClick === 'sort' && !e.shiftKey && !plainHeaders) return;
+                  handleColumnHeaderMouseDown(e, dragHandlers.handleDragStart);
+                }}
+                onHeaderSortClick={headerClick === 'sort' && !plainHeaders ? handleHeaderSortClick : undefined}
                 onMouseMove={handleMouseMove}
                 /* 0.14.58 — plain headers: the title only, so neither header layout's controls are drawn. */
                 plain={plainHeaders}
