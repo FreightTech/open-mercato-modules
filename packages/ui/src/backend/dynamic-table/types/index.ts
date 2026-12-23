@@ -973,6 +973,13 @@ export interface TableUIConfig {
    */
   csvStyle?: { delimiter?: string; decimal?: string };
   /**
+   * 0.14.71 — what a plain click on a column header does. `'select'` (default) selects the column, as before.
+   * `'sort'` sorts by it, as a report does: numbers first high → low, text A → Z; the second click reverses; the third
+   * clears. Shift+click still selects, a drag still moves the column; the column menu stays under ⋮ (a double click
+   * no longer opens it). @default 'select'
+   */
+  headerClick?: 'select' | 'sort';
+  /**
    * 0.14.58 (GEPARD-1129) — where the selection bar shows on a grid with column headers. `'header'` (default): over
    * the header row, taking its place, so nothing moves. `'above'`: a band above the table, the column headers stay
    * visible; the bar reads 'Selected: N' (`dynamicTable.bulk.selectedCount`) and ends with a 'Deselect' button
