@@ -668,7 +668,8 @@ const ColumnHeaders: React.FC<ColumnHeadersProps> = memo(
           className={`hot-col-header ${modernLayout ? 'hot-col-header-modern' : ''}`}
           onDoubleClick={plain || onHeaderSortClick ? undefined : modernLayout ? (e) => handleHeaderClick(e, colIndex) : (e) => onDoubleClick(e, colIndex)}
           onClick={onHeaderSortClick && !plain ? (e) => {
-            if (e.shiftKey || e.button !== 0 || draggedRef.current) return;
+            // A double click sends click (detail 1), click (detail 2), dblclick: only the first one sorts.
+            if (e.shiftKey || e.button !== 0 || e.detail > 1 || draggedRef.current) return;
             if ((e.target as HTMLElement).closest('.hot-col-resize-handle, .hot-col-funnel, .hot-col-kebab, .hot-col-sort-btn')) return;
             onHeaderSortClick(colIndex);
           } : undefined}

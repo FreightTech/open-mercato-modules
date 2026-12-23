@@ -87,6 +87,29 @@ describe("headerClick: 'sort'", () => {
     expect(header('Revenue').getAttribute('data-in-col-range')).toBe('true')
   })
 
+  it('sorts once on a real double click (click, click detail 2, dblclick)', () => {
+    render(<Harness headerClick="sort" />)
+    const el = titleOf('Revenue')
+    act(() => {
+      fireEvent.mouseDown(el, { button: 0, detail: 1 })
+      fireEvent.click(el, { button: 0, detail: 1 })
+      fireEvent.mouseDown(el, { button: 0, detail: 2 })
+      fireEvent.click(el, { button: 0, detail: 2 })
+      fireEvent.doubleClick(el, { button: 0, detail: 2 })
+    })
+    expect(sorts.map((s) => [s.columnName, s.direction])).toEqual([['revenue', 'desc']])
+  })
+
+  it('does not sort from the funnel or the ⋮', () => {
+    render(<Harness headerClick="sort" />)
+    for (const control of ['.hot-col-funnel', '.hot-col-kebab']) {
+      const el = header('Client').querySelector(control) as HTMLElement
+      expect(el).not.toBeNull()
+      press(el)
+    }
+    expect(sorts).toEqual([])
+  })
+
   it('opens no column menu on a double click', () => {
     render(<Harness headerClick="sort" />)
     act(() => { fireEvent.doubleClick(titleOf('Client')) })
