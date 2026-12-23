@@ -11,11 +11,17 @@
  */
 
 import * as React from 'react'
-import { render } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { I18nProvider } from '@open-mercato/shared/lib/i18n/context'
 import DynamicTable from '../DynamicTable'
 import { apiCall } from '@freighttech/ui/backend/utils/apiCall'
 import type { ColumnDef } from '../types/index'
+import { downloadBlob } from '../utils/exportTable'
+
+jest.mock('../utils/exportTable', () => {
+  const actual = jest.requireActual('../utils/exportTable')
+  return { ...actual, downloadBlob: jest.fn() }
+})
 
 jest.mock('@freighttech/ui/backend/utils/apiCall', () => ({
   apiCall: jest.fn(),
@@ -56,6 +62,7 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  ;(downloadBlob as jest.Mock).mockClear()
   mockApiCall.mockReset()
   mockApiCall.mockResolvedValue({ ok: false })
 })
@@ -90,6 +97,23 @@ describe('pinnedBottomRows', () => {
   it('changes nothing by default', () => {
     render(<Harness />)
     expect(pinned()).toBeNull()
+  })
+
+  it('exports the pinned row as the last line of the CSV, like any row of data', async () => {
+    render(<Harness uiConfig={{ pinnedBottomRows: 1 }} />)
+    fireEvent.click(await screen.findByRole('button', { name: /more table actions/i }))
+    fireEvent.click(document.querySelector('[data-toolbar-export]') as HTMLElement)
+    fireEvent.click(document.querySelector('[data-toolbar-export-format="csv"]') as HTMLElement)
+    await waitFor(() => expect(downloadBlob as jest.Mock).toHaveBeenCalled())
+    const blob = (downloadBlob as jest.Mock).mock.calls[0][0] as Blob
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.readAsText(blob)
+    })
+    const lines = text.trim().split(/\r?\n/)
+    expect(lines).toHaveLength(rows.length + 1)
+    expect(lines[lines.length - 1]).toContain('Suma')
   })
 
   it('never pins more rows than there are', () => {
