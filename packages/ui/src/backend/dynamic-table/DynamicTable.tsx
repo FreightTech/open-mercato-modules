@@ -781,6 +781,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     stretchColumns = true,
     onRowMove,
     pinnedBottomRows = 0,
+    csvStyle,
     bulkBarPlacement = 'header',
     bulkActions,
     selectionFollowsData = false,
@@ -3140,7 +3141,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     const stem = exportFileName?.trim() || slugifyFileName(displayTableName);
     try {
       if (format === 'csv') {
-        const blob = new Blob([toCsv(table)], { type: 'text/csv;charset=utf-8' });
+        const blob = new Blob([toCsv(table, csvStyle)], { type: 'text/csv;charset=utf-8' });
         downloadBlob(blob, `${stem}.csv`);
       } else {
         const XLSX = await import('xlsx');
@@ -3150,7 +3151,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
     } catch {
       flash(t('dynamicTable.export.failed', 'Could not export'), 'error');
     }
-  }, [exportFileName, displayTableName, t]);
+  }, [exportFileName, displayTableName, t, csvStyle]);
 
   // Toolbar export: THE VIEW (G23.38, GT 23.10 [01:27:03]–[01:28:05] "ten
   // widok, który widzicie, to to powinno być eksport … żeby tam się dało
@@ -4957,7 +4958,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
               <button
                 onClick={handleAddRow}
                 className="hot-add-row-btn"
-                title="Add new row"
+                title={t('dynamicTable.toolbar.addRow', 'Add new row')}
               >
                 +
               </button>
@@ -4989,7 +4990,7 @@ const DynamicTable: React.FC<DynamicTableProps> = ({
                 )}
                 {!hideDensityControl && <DensityControl variant="toolbar" tableKey={tableId} />}
                 {enableFullscreen && !isFullscreen && (
-                  <button onClick={handleEnterFullscreen} className="fullscreen-toggle-btn" title="Enter fullscreen">
+                  <button onClick={handleEnterFullscreen} className="fullscreen-toggle-btn" title={t('dynamicTable.toolbar.fullscreen', 'Fullscreen')}>
                     <Maximize2 className="w-4 h-4" />
                   </button>
                 )}

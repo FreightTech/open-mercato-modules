@@ -14,6 +14,8 @@ export interface RowHeaderCellProps {
   onToggleSelect?: () => void;
   /** Accessible name of the selection checkbox — translated by the row, once. */
   selectLabel?: string;
+  /** 0.14.71 — the title of a new row's ✕ (the host's dictionary, via VirtualRow). */
+  cancelLabel?: string;
   /**
    * 0.14.58 (sheet mode, `uiConfig.onRowMove`) — moving this row. Since 0.14.60 (GEPARD-1129, owner 20.12: "drag and
    * drop powinien być na checkboxie") there is no ⋮⋮ button: pressing the checkbox cell and moving the pointer more
@@ -31,7 +33,7 @@ export interface RowMoveHandleProps {
 }
 
 const RowHeaderCell: React.FC<RowHeaderCellProps> = memo(
-  ({ row, isNewRow, isInRowRange, rowRangeEdges, onCancel, onDoubleClick, selectable, selected, onToggleSelect, selectLabel = 'Select row', moveHandle }) => {
+  ({ row, isNewRow, isInRowRange, rowRangeEdges, onCancel, onDoubleClick, selectable, selected, onToggleSelect, selectLabel = 'Select row', cancelLabel = 'Cancel', moveHandle }) => {
     const rowHeaderWidth = useRowHeaderWidth();
     const movable = !!moveHandle && !isNewRow;
     return (
@@ -70,7 +72,7 @@ const RowHeaderCell: React.FC<RowHeaderCellProps> = memo(
               e.stopPropagation();
               onCancel();
             }}
-            title="Cancel"
+            title={cancelLabel}
           >
             ✕
           </button>

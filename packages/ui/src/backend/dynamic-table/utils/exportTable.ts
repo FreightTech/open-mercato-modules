@@ -129,21 +129,36 @@ export function extractExportRowsFromData(
   };
 }
 
-function escapeCsvField(field: string): string {
-  // RFC 4180: quote fields containing comma, quote, CR or LF; double interior quotes.
-  if (/[",\r\n]/.test(field)) {
+function escapeCsvField(field: string, delimiter = ','): string {
+  // RFC 4180: quote fields containing the delimiter, a quote, CR or LF; double interior quotes.
+  if (field.includes(delimiter) || /["\r\n]/.test(field)) {
     return `"${field.replace(/"/g, '""')}"`;
   }
   return field;
 }
 
 /**
+ * 0.14.71 — how a CSV is written for its reader. A Polish Excel splits columns on `;` and reads `1234,5` as a number;
+ * with `,` and `.` it puts the whole line in one cell. `decimal` applies to cells that are NUMBERS (`values`), never
+ * to text that happens to contain a dot. Default: `,` and `.`, as before.
+ */
+export interface CsvStyle {
+  delimiter?: string;
+  decimal?: string;
+}
+
+/**
  * Serialize an extracted table to a CSV string. Prepends a UTF-8 BOM so Excel
  * opens it with the correct encoding (Polish characters survive).
  */
-export function toCsv({ headers, rows }: ExtractedTable): string {
-  const lines = [headers, ...rows].map((row) => row.map(escapeCsvField).join(','));
-  return '﻿' + lines.join('\r\n');
+export function toCsv({ headers, rows, values }: ExtractedTable, style: CsvStyle = {}): string {
+  const delimiter = style.delimiter || ',';
+  const decimal = style.decimal || '.';
+  const written = (text: string, value: ExportCell | undefined): string =>
+    decimal !== '.' && typeof value === 'number' && Number.isFinite(value) ? String(value).replace('.', decimal) : text;
+  const body = rows.map((row, r) => row.map((text, c) => written(text, values?.[r]?.[c])));
+  const lines = [headers, ...body].map((row) => row.map((field) => escapeCsvField(field, delimiter)).join(delimiter));
+  return '\ufeff' + lines.join('\r\n');
 }
 
 /**

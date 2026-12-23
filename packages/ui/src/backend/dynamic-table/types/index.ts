@@ -967,6 +967,12 @@ export interface TableUIConfig {
    */
   pinnedBottomRows?: number;
   /**
+   * 0.14.71 — how the CSV export is written: `delimiter` between fields and the `decimal` mark of number cells
+   * (`{ delimiter: ';', decimal: ',' }` for a Polish Excel). Text cells and the .xlsx export are not affected.
+   * @default { delimiter: ',', decimal: '.' }
+   */
+  csvStyle?: { delimiter?: string; decimal?: string };
+  /**
    * 0.14.58 (GEPARD-1129) — where the selection bar shows on a grid with column headers. `'header'` (default): over
    * the header row, taking its place, so nothing moves. `'above'`: a band above the table, the column headers stay
    * visible; the bar reads 'Selected: N' (`dynamicTable.bulk.selectedCount`) and ends with a 'Deselect' button
