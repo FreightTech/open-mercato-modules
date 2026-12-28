@@ -26,6 +26,13 @@ describe('classifyRetry (TC-TRACK-RETRY-001)', () => {
     expect(classifyRetry(new Error('Unit request failed (400) for dct')).transient).toBe(false)
   })
 
+  it('does not mistake a non-error 3-digit in parentheses for a status', () => {
+    // "(200)"/"(123)" in prose must not be read as an HTTP status → stays permanent
+    expect(classifyRetry(new Error('loaded (200) containers but none matched')).httpStatus).toBeUndefined()
+    expect(classifyRetry(new Error('loaded (200) containers but none matched')).transient).toBe(false)
+    expect(classifyRetry(new Error('batch (123) skipped')).httpStatus).toBeUndefined()
+  })
+
   it('treats connection-level errors as transient', () => {
     expect(classifyRetry(new Error('fetch failed: ECONNRESET')).transient).toBe(true)
     expect(classifyRetry(new Error('request timed out')).transient).toBe(true)
@@ -78,6 +85,15 @@ describe('computeRetryBackoffMs (TC-TRACK-RETRY-002)', () => {
       const v = computeRetryBackoffMs(20) // deep → centre at cap
       expect(v).toBeGreaterThanOrEqual(centre * 0.8 - 1)
       expect(v).toBeLessThanOrEqual(centre * 1.2 + 1)
+    }
+  })
+
+  it('honours a custom cap (per-module cadence)', () => {
+    const customCap = 6 * 60 * 60 * 1000
+    for (let i = 0; i < 50; i++) {
+      const v = computeRetryBackoffMs(20, { capMs: customCap }) // deep → centre at custom cap
+      expect(v).toBeGreaterThanOrEqual(customCap * 0.8 - 1)
+      expect(v).toBeLessThanOrEqual(customCap * 1.2 + 1)
     }
   })
 })

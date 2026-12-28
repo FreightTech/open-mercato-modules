@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyRetry, computeRetryBackoffMs, CarrierRequestError } from '../retry-policy'
+import { classifyRetry, computeRetryBackoffMs, CarrierRequestError, CARRIER_BACKOFF_CAP_MS } from '../retry-policy'
 
 // TC-TRACK-RETRY-001 — transient vs permanent classification
 describe('classifyRetry (TC-TRACK-RETRY-001)', () => {
@@ -24,6 +24,11 @@ describe('classifyRetry (TC-TRACK-RETRY-001)', () => {
   it('parses the HTTP status out of a plain Error message (un-migrated carrier path)', () => {
     expect(classifyRetry(new Error('Carrier request failed (503)')).transient).toBe(true)
     expect(classifyRetry(new Error('Carrier request failed (404)')).transient).toBe(false)
+  })
+
+  it('does not mistake a non-error 3-digit in parentheses for a status', () => {
+    expect(classifyRetry(new Error('returned (200) events, none new')).httpStatus).toBeUndefined()
+    expect(classifyRetry(new Error('returned (200) events, none new')).transient).toBe(false)
   })
 
   it('treats connection-level errors as transient', () => {
@@ -67,6 +72,15 @@ describe('computeRetryBackoffMs (TC-TRACK-RETRY-002)', () => {
       const v = computeRetryBackoffMs(n)
       expect(v).toBeGreaterThanOrEqual(1000)
       expect(v).toBeLessThanOrEqual(CAP * 1.2 + 1)
+    }
+  })
+
+  it('caps carrier backoff at 6h (day-cadence poller does not retry every 2h)', () => {
+    expect(CARRIER_BACKOFF_CAP_MS).toBe(6 * 60 * 60 * 1000)
+    for (let i = 0; i < 50; i++) {
+      const v = computeRetryBackoffMs(20, { capMs: CARRIER_BACKOFF_CAP_MS }) // deep → centre at carrier cap
+      expect(v).toBeGreaterThanOrEqual(CARRIER_BACKOFF_CAP_MS * 0.8 - 1)
+      expect(v).toBeLessThanOrEqual(CARRIER_BACKOFF_CAP_MS * 1.2 + 1)
     }
   })
 })

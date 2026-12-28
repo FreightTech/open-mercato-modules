@@ -13,7 +13,7 @@ import { trackingLogger, withCarrierContext } from '../lib/logger'
 import { deriveShipmentStatus, deriveAirShipmentStatus } from '../lib/status-machine'
 import { extractShipmentTimes } from '../lib/time-extraction'
 import { generatePollSchedule, getNextPollDate } from '../lib/schedule-generator'
-import { classifyRetry, computeRetryBackoffMs } from '../lib/retry-policy'
+import { classifyRetry, computeRetryBackoffMs, CARRIER_BACKOFF_CAP_MS } from '../lib/retry-policy'
 import type { CarrierFetchedEvent } from '../lib/carrier-adapter'
 import { CarrierReferenceNotFoundError, CarrierPermissionDeniedError } from '../lib/carrier-adapter'
 import { mapDcsaEventToWebhookType, isSignificantMilestone } from '../lib/dcsa-event-mapping'
@@ -1942,7 +1942,7 @@ export class TrackingService {
     job.retryCount = (job.retryCount || 0) + 1
     job.lastPollAt = new Date()
     // (b) Exponential backoff instead of re-hitting the carrier every tick.
-    job.nextPollAt = new Date(Date.now() + computeRetryBackoffMs(job.retryCount))
+    job.nextPollAt = new Date(Date.now() + computeRetryBackoffMs(job.retryCount, { capMs: CARRIER_BACKOFF_CAP_MS }))
 
     // (a) Only a PERMANENT fault exhausts the budget into 'failed'.
     if (!transient && job.retryCount >= 10) {

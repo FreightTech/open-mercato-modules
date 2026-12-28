@@ -44,10 +44,15 @@ function extractHttpStatus(err: unknown): number | undefined {
     const candidate = anyErr.httpStatus ?? anyErr.status ?? anyErr.statusCode
     if (typeof candidate === 'number' && candidate >= 100 && candidate <= 599) return candidate
   }
-  // Fallback: adapters embed the status as "... failed (503) for ...".
+  // Fallback: adapters embed the status as "... failed (503) for ...". Only a
+  // 4xx/5xx in parentheses is read as a status, so prose like "(200) items" in
+  // an unrelated error message cannot be mistaken for one.
   const msg = err instanceof Error ? err.message : String(err)
   const m = msg.match(/\((\d{3})\)/)
-  if (m) return Number(m[1])
+  if (m) {
+    const parsed = Number(m[1])
+    if (parsed >= 400 && parsed <= 599) return parsed
+  }
   return undefined
 }
 
@@ -71,15 +76,36 @@ const BACKOFF_FACTOR = 2.5
 const BACKOFF_CAP_MS = 2 * 60 * 60 * 1000 // 2 h
 const BACKOFF_JITTER = 0.2 // ±20%
 
+export type BackoffOptions = {
+  /** First-attempt delay before jitter (default 2 min). */
+  baseMs?: number
+  /** Geometric growth per attempt (default 2.5×). */
+  factor?: number
+  /**
+   * Ceiling for the backoff (default 2 h). Tune per module to its normal
+   * cadence: a fast poller (terminal, 2 min) caps low; a daily poller
+   * (carrier) caps higher so a long upstream outage is retried a few times a
+   * day, not every couple of hours.
+   */
+  capMs?: number
+  /** Jitter fraction, ±, applied to the capped delay (default 0.2). */
+  jitter?: number
+}
+
 /**
  * Exponential backoff from the per-job attempt counter (`retryCount`):
- * ~2m → 5m → 12m → 31m → 78m → cap 120m, with ±20% jitter so a fleet of jobs
- * that failed together does not re-stampede the recovered API in lockstep.
+ * with the defaults, ~2m → 5m → 12m → 31m → 78m → cap 120m, with ±20% jitter so
+ * a fleet of jobs that failed together does not re-stampede the recovered API in
+ * lockstep.
  */
-export function computeRetryBackoffMs(attempt: number): number {
+export function computeRetryBackoffMs(attempt: number, opts: BackoffOptions = {}): number {
+  const baseMs = opts.baseMs ?? BACKOFF_BASE_MS
+  const factor = opts.factor ?? BACKOFF_FACTOR
+  const capMs = opts.capMs ?? BACKOFF_CAP_MS
+  const jitterFraction = opts.jitter ?? BACKOFF_JITTER
   const n = Math.max(1, Math.floor(Number.isFinite(attempt) ? attempt : 1))
-  const raw = BACKOFF_BASE_MS * Math.pow(BACKOFF_FACTOR, n - 1)
-  const capped = Math.min(raw, BACKOFF_CAP_MS)
-  const jitter = capped * BACKOFF_JITTER * (Math.random() * 2 - 1)
+  const raw = baseMs * Math.pow(factor, n - 1)
+  const capped = Math.min(raw, capMs)
+  const jitter = capped * jitterFraction * (Math.random() * 2 - 1)
   return Math.max(1000, Math.round(capped + jitter))
 }
