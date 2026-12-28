@@ -275,6 +275,14 @@ export interface ColumnDef {
    */
   disableFill?: boolean;
   sticky?: 'left' | 'right';
+  /**
+   * 0.14.73 — what the header funnel of a text or number column offers. `'values'` (default): the tick list of the
+   * column's values, as before. `'conditions'`: a condition first — a number "between … and …" (`is_between`, two plain
+   * numbers, either may be blank), greater / less than, equals; a text "contains"; both empty / not empty and the tick
+   * list ("is any of"). Opt-in, because the host's list route must answer `is_between` on a number column (the shared
+   * `filterParser` reads that operator as dates). Date, boolean and option (`source`) columns keep their own editor.
+   */
+  quickFilter?: 'values' | 'conditions';
   source?: any[];
   renderer?: (value: any, rowData: any, col: any, rowIndex: number, colIndex: number) => React.ReactNode;
   /**

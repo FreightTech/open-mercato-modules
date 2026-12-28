@@ -3514,6 +3514,12 @@ tr[data-row-highlighted="true"] td[data-cell-selected="true"] {
     overflow-y: auto;
 }
 
+/* The condition above a list of values keeps its height: the list is what scrolls (it was cut by the search box). */
+.hot-quick-filter-chooser {
+    flex: 0 0 auto;
+    padding-bottom: 0;
+}
+
 .hot-quick-filter-date-field {
     display: flex;
     flex-direction: column;

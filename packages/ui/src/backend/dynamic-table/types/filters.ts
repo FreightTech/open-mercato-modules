@@ -77,6 +77,24 @@ export const getOperatorsForType = (type?: 'text' | 'numeric' | 'boolean'| "date
   ];
 };
 
+/** 0.14.73 — whether the column's header funnel offers conditions (`ColumnDef.quickFilter: 'conditions'`). */
+export const hasConditionFilter = (
+  column?: { type?: string; quickFilter?: 'values' | 'conditions'; source?: unknown[] } | null,
+): boolean =>
+  column?.quickFilter === 'conditions' &&
+  (column.type === undefined || column.type === 'text' || column.type === 'numeric') &&
+  !(Array.isArray(column.source) && column.source.length > 0);
+
+/** A column's operators, for every editor of its filter: `getOperatorsForType`, and "between" on a number column that opted in. */
+export const getOperatorsForColumn = (
+  column?: { type?: any; quickFilter?: 'values' | 'conditions'; source?: unknown[] } | null,
+): { value: FilterOperator; label: string }[] => {
+  const operators = getOperatorsForType(column?.type);
+  return column?.type === 'numeric' && hasConditionFilter(column)
+    ? [{ value: 'is_between' as FilterOperator, label: 'is between' }, ...operators]
+    : operators;
+};
+
 // Now-relative preset operators — value-less; resolved to a today-anchored
 // window server-side (see filterParser). Like is_empty, they render no value
 // editor.
