@@ -1,11 +1,14 @@
 /**
- * A terminal's answer that says nothing about the box: the terminal was down (5xx), too busy (429), or the connection
- * broke. The adapters word them `Unit request failed (503) for dct`, `… (429) …`, or carry the network error's own
- * text. Such a fault ends with the terminal coming back; a job must not end with it.
+ * A terminal's answer that says nothing about the box: the terminal was down (5xx), too busy (429), the connection
+ * broke, or a maintenance page came instead of JSON. The adapters word them `Unit request failed (503) for dct`,
+ * `… (429) …`, or carry the network or JSON error's own text. Such a fault ends with the terminal coming back; a job must not end with it.
  */
 export function isPassingTerminalFault(message: string | null | undefined): boolean {
   if (!message) return false
-  return /\((5\d\d|429)\)/.test(message) || /terminated|other side closed|socket hang ?up|fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|timed? ?out/i.test(message)
+  return /\((5\d\d|429)\)/.test(message)
+    || /terminated|other side closed|socket hang ?up|fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|timed? ?out/i.test(message)
+    // A maintenance page served with 200 instead of the terminal's JSON.
+    || /not valid JSON|Unexpected token/i.test(message)
 }
 
 /** First wait after the 10th passing fault in a row; it doubles with each further one, up to {@link PASSING_FAULT_MAX_WAIT_MS}. */

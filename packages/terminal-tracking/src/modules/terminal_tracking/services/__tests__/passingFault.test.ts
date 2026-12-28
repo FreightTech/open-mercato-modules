@@ -53,6 +53,8 @@ describe('a terminal outage does not end a job', () => {
     expect(isPassingTerminalFault('Unit request failed (429) for dct')).toBe(true)
     expect(isPassingTerminalFault('fetch failed')).toBe(true)
     expect(isPassingTerminalFault('socket hang up')).toBe(true)
+    expect(isPassingTerminalFault('Unexpected token < in JSON at position 0')).toBe(true)
+    expect(isPassingTerminalFault('"<!DOCTYPE "... is not valid JSON')).toBe(true)
     expect(isPassingTerminalFault('Unit request failed (404) for dct')).toBe(false)
     expect(isPassingTerminalFault('INCOS container lookup unauthorized (401) for bct')).toBe(false)
     expect(isPassingTerminalFault("No active terminal config/adapter for 'dct'")).toBe(false)
