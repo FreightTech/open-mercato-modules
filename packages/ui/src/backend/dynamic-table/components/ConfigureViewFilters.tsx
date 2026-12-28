@@ -4,7 +4,7 @@ import { useT } from '@open-mercato/shared/lib/i18n/context';
 import { ColumnDef, FilterRow, LoadFilterSuggestions } from '../types/index';
 import {
   FilterOperator,
-  getOperatorsForType,
+  getOperatorsForColumn,
   isFilterRuleActive,
   needsValueInput,
   needsMultipleValues,
@@ -87,7 +87,7 @@ const ConfigureViewFilters: React.FC<ConfigureViewFiltersProps> = ({
   const handleFieldChange = useCallback((id: string, field: string) => {
     const col = columns.find(c => c.data === field);
     const row = filters.find(r => r.id === id);
-    const currentOps = getOperatorsForType(col?.type).map(o => o.value);
+    const currentOps = getOperatorsForColumn(col).map(o => o.value);
     const keepOperator = row && currentOps.includes(row.operator as FilterOperator);
     const fallback: FilterOperator = defaultOperatorForColumn(col);
     updateFilterRow(id, {
@@ -145,7 +145,7 @@ const ConfigureViewFilters: React.FC<ConfigureViewFiltersProps> = ({
           <span className="hot-config-filters-label">{t('dynamicTable.filter.where', 'Where')}</span>
           {filters.map((row) => {
             const column = columns.find(c => c.data === row.field);
-            const operators = getOperatorsForType(column?.type);
+            const operators = getOperatorsForColumn(column);
             const showValueInput = needsValueInput(row.operator as FilterOperator);
             const isMultiValue = needsMultipleValues(row.operator as FilterOperator);
             const isRange = needsRangeValues(row.operator as FilterOperator);
@@ -254,6 +254,22 @@ const ConfigureViewFilters: React.FC<ConfigureViewFiltersProps> = ({
                           }))}
                           ariaLabel={t('dynamicTable.filter.unit', 'Unit')}
                         />
+                      </>
+                    ) : isRange && column?.type === 'numeric' ? (
+                      // 0.14.73: a number column's "between" (`quickFilter: 'conditions'`) — two numbers, not two dates.
+                      <>
+                        {([0, 1] as const).map((index) => (
+                          <input
+                            key={index}
+                            type="number"
+                            step="any"
+                            className="hot-config-filter-input"
+                            value={(row.values[index] as string) ?? ''}
+                            onChange={(e) => handleRangeValueChange(row.id, index, e.target.value)}
+                            placeholder={index === 0 ? t('dynamicTable.filter.from', 'From') : t('dynamicTable.filter.to', 'To')}
+                            aria-label={index === 0 ? t('dynamicTable.filter.from', 'From') : t('dynamicTable.filter.to', 'To')}
+                          />
+                        ))}
                       </>
                     ) : isRange ? (
                       // Two side-by-side date pickers for `is_between` — styled

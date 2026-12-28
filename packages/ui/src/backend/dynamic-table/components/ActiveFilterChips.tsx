@@ -1,7 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
-import { useT } from '@open-mercato/shared/lib/i18n/context';
-import { getOperatorsForType, isFilterRuleActive, needsValueInput, type FilterOperator } from '../types/filters';
+import { useLocale, useT } from '@open-mercato/shared/lib/i18n/context';
+import { getOperatorsForType, isFilterRuleActive, needsRangeValues, needsRelativeInput, needsValueInput, type FilterOperator } from '../types/filters';
 import type { ColumnDef, FilterRow } from '../types/index';
 
 /**
@@ -52,6 +52,8 @@ const OPERATOR_FALLBACKS: Record<string, string> = (() => {
   return out;
 })();
 
+const SYMBOLS: Record<string, string> = { greater_than: '>', less_than: '<', not_equals: '≠' };
+
 type Translate = ReturnType<typeof useT>;
 
 /**
@@ -71,7 +73,7 @@ export function filterValueLabel(column: Pick<ColumnDef, 'source'> | undefined, 
 }
 
 /** What the chip says after the field name. Never longer than the chip. */
-function ruleSummary(t: Translate, rule: FilterRow, column?: ColumnDef): string {
+function ruleSummary(t: Translate, locale: string, rule: FilterRow, column?: ColumnDef): string {
   const operatorLabel = t(
     `dynamicTable.filter.operator.${rule.operator}`,
     OPERATOR_FALLBACKS[rule.operator] ?? rule.operator,
@@ -79,11 +81,26 @@ function ruleSummary(t: Translate, rule: FilterRow, column?: ColumnDef): string 
   // Value-less operators ("is empty", "overdue") ARE the summary.
   if (!needsValueInput(rule.operator as FilterOperator)) return operatorLabel;
   // Only rules with a value reach here (`isFilterRuleActive`); one without narrows nothing and gets no chip.
-  return (rule.values ?? []).map((v) => String(v ?? '')).filter(Boolean).map((v) => filterValueLabel(column, v)).join(', ');
+  const values = (rule.values ?? []).map((v) => String(v ?? ''));
+  // A typed amount is stored plainly ("1000.5"); the person reads it as the column prints it ("1 000,5").
+  const say = (v: string) => (column?.type === 'numeric' && /^-?\d+(\.\d+)?$/.test(v)
+    ? new Intl.NumberFormat(locale, { maximumFractionDigits: 10, useGrouping: 'always' as never }).format(Number(v))
+    : filterValueLabel(column, v));
+  // 0.14.73: a condition is said, not only its value — "100000" alone read the same for more than, less than and equal.
+  if (needsRangeValues(rule.operator as FilterOperator)) {
+    const [from = '', to = ''] = values;
+    if (from && to) return `${say(from)} – ${say(to)}`;
+    return from ? `≥ ${say(from)}` : `≤ ${say(to)}`;
+  }
+  if (rule.operator === 'is_any_of' || rule.operator === 'equals') return values.filter(Boolean).map((v) => filterValueLabel(column, v)).join(', ');
+  // [count, unit]: the unit is a code ("days"), read by its name.
+  if (needsRelativeInput(rule.operator as FilterOperator)) return `${operatorLabel} ${values[0]} ${t(`dynamicTable.filter.unit.${values[1] || 'days'}`, values[1] || 'days')}`;
+  return `${SYMBOLS[rule.operator] ?? operatorLabel} ${values.filter(Boolean).map(say).join(', ')}`;
 }
 
 export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({ filters, columns, onRemove }) => {
   const t = useT();
+  const locale = useLocale();
   // A condition still waiting for its value filters nothing, so it is not shown as a running filter
   // (GEPARD-1144: "Usuń filtr: Opóźnienie" over a board that listed every row).
   const active = filters.filter(isFilterRuleActive);
@@ -94,7 +111,7 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({ filters, c
       {active.map((rule) => {
         const column = columns.find((c) => c.data === rule.field);
         const label = column?.title ?? rule.field;
-        const summary = ruleSummary(t, rule, column);
+        const summary = ruleSummary(t, locale, rule, column);
         return (
           <span
             key={rule.id}

@@ -10,8 +10,11 @@ import { useSuggestionFetch } from '../hooks/useSuggestionFetch';
 import type { ColumnDef } from '../types/index';
 import {
   FilterOperator,
+  getOperatorsForColumn,
   getOperatorsForType,
+  hasConditionFilter,
   isDateOperator,
+  needsMultipleValues,
   needsRangeValues,
   needsRelativeInput,
   needsValueInput,
@@ -159,6 +162,12 @@ export interface ColumnFilterPopoverProps {
   onClose: () => void;
 }
 
+/** A number as people type it: "1500", "1 500,50", "1500.5", "−20"; null when it is not one. */
+export function parseTypedNumber(raw: string): number | null {
+  const s = raw.replace(/[\s\u00a0\u202f]/g, '').replace(/\u2212/g, '-').replace(/^(-?\d*),(\d+)$/, '$1.$2');
+  return /^-?(\d+(\.\d*)?|\.\d+)$/.test(s) ? Number(s) : null;
+}
+
 /** A column's declared `source` as {value,label}. `null` when it has none. */
 function staticOptionsOf(column: ColumnDef): ColumnFilterOption[] | null {
   const src = column.source;
@@ -190,6 +199,9 @@ interface BodyProps {
   loadSuggestions?: (query: string) => Promise<string[]>;
   onApply: (values: string[], options?: ColumnFilterApplyOptions) => void;
   onClose: () => void;
+  /** Conditions body only: the operator chooser over the tick list, and the operator its ticks are committed with. */
+  header?: React.ReactNode;
+  listOperator?: FilterOperator;
 }
 
 // ─── Date body ───────────────────────────────────────────────────────────────
@@ -419,7 +431,10 @@ const QuickFilterDateBody: React.FC<BodyProps> = ({
 
 const QuickFilterValueListBody: React.FC<BodyProps> = ({
   column,
-  selectedValues,
+  selectedValues: ruleValues,
+  selectedOperator,
+  header,
+  listOperator,
   loadSuggestions,
   onApply,
   onClose,
@@ -427,6 +442,12 @@ const QuickFilterValueListBody: React.FC<BodyProps> = ({
   const t = useT();
   const store = useCellStore();
   const [query, setQuery] = useState('');
+  /**
+   * Only a rule OF this list has ticks. "Greater than 100000", written in the drawer or opened from a link, showed
+   * 100000 ticked, and Apply turned it into "is any of 100000" (0.14.73).
+   */
+  const ownRule = (selectedOperator ?? 'is_any_of') === (listOperator ?? 'is_any_of');
+  const selectedValues = useMemo(() => (ownRule ? ruleValues : []), [ownRule, ruleValues]);
   // Working copy. Nothing reaches the table until Apply — a live-applying tick
   // list would fire one server query per checkbox.
   const [checked, setChecked] = useState<Set<string>>(
@@ -528,9 +549,14 @@ const QuickFilterValueListBody: React.FC<BodyProps> = ({
   }, [visibleValues]);
 
   const apply = useCallback(() => {
-    onApply(Array.from(checked));
+    const values = Array.from(checked);
+    // Nothing ticked over a rule of another kind: leave that rule as it is ("Clear filter" removes it).
+    if (values.length || ownRule) {
+      if (listOperator) onApply(values, { operator: listOperator });
+      else onApply(values);
+    }
     onClose();
-  }, [checked, onApply, onClose]);
+  }, [checked, ownRule, listOperator, onApply, onClose]);
 
   const clear = useCallback(() => {
     onApply([]);
@@ -547,6 +573,7 @@ const QuickFilterValueListBody: React.FC<BodyProps> = ({
 
   return (
     <>
+      {header}
       <div className="hot-quick-filter-search">
         <SearchInput
           autoFocus
@@ -624,12 +651,141 @@ const QuickFilterValueListBody: React.FC<BodyProps> = ({
           variant="ghost"
           size="xs"
           onClick={clear}
-          disabled={selectedValues.length === 0 && checked.size === 0}
+          disabled={selectedOperator === undefined && ruleValues.length === 0 && checked.size === 0}
           data-quick-filter-clear=""
         >
           {t('dynamicTable.quickFilter.clear', 'Clear filter')}
         </Button>
         <Button variant="primary" size="xs" onClick={apply} data-quick-filter-apply="">
+          {t('dynamicTable.quickFilter.apply', 'Apply')}
+        </Button>
+      </div>
+    </>
+  );
+};
+
+// ─── Conditions body (0.14.73) ───────────────────────────────────────────────
+
+/**
+ * A number or text column with `quickFilter: 'conditions'`: the operator first, then the editor it needs — two numbers
+ * for "between", one value for a comparison or "contains", the tick list for "is any of", nothing for "is empty".
+ */
+const QuickFilterConditionBody: React.FC<BodyProps> = (props) => {
+  const { column, selectedValues, selectedOperator, onApply, onClose } = props;
+  const t = useT();
+  const numeric = column.type === 'numeric';
+  const operators = useMemo(() => getOperatorsForColumn(column), [column]);
+  const adopted = selectedOperator && operators.some((o) => o.value === selectedOperator) ? selectedOperator : null;
+  const [operator, setOperator] = useState<FilterOperator>(adopted ?? (numeric ? 'is_between' : 'is_any_of'));
+  const [values, setValues] = useState<string[]>(() => (adopted ? selectedValues.map(String) : []));
+
+  const changeOperator = useCallback((next: string) => {
+    setOperator(next as FilterOperator);
+    setValues([]);
+  }, []);
+  const setSlot = (index: 0 | 1, value: string) =>
+    setValues((prev) => {
+      const next = [prev[0] ?? '', prev[1] ?? ''];
+      next[index] = value;
+      return next;
+    });
+
+  const chooser = (
+    <label className="hot-quick-filter-date-field">
+      <span className="hot-quick-filter-date-label text-body-medium-sm">
+        {t('dynamicTable.quickFilter.condition', 'Condition')}
+      </span>
+      <SelectMenu
+        value={operator}
+        onChange={changeOperator}
+        options={operators.map((op) => ({
+          value: op.value,
+          label: t(`dynamicTable.filter.operator.${op.value}`, op.label),
+        }))}
+        className="hot-config-filter-select hot-quick-filter-control"
+        ariaLabel={t('dynamicTable.quickFilter.condition', 'Condition')}
+        dataAttributes={{ 'data-quick-filter-operator': operator }}
+      />
+    </label>
+  );
+
+  if (needsMultipleValues(operator)) {
+    return (
+      <QuickFilterValueListBody
+        key={operator}
+        {...props}
+        listOperator={operator}
+        header={<div className="hot-quick-filter-date hot-quick-filter-chooser">{chooser}</div>}
+      />
+    );
+  }
+
+  const isRange = needsRangeValues(operator);
+  const takesValue = needsValueInput(operator);
+  const typed = (isRange ? [values[0] ?? '', values[1] ?? ''] : [values[0] ?? '']).map((v) => v.trim());
+  const invalid = numeric && takesValue && typed.some((v) => v !== '' && parseTypedNumber(v) === null);
+  const filled = typed.some((v) => v !== '');
+
+  const apply = () => {
+    if (invalid) return;
+    // A number is stored plainly ("1 004,35" → "1004.35"); a blank end of the range keeps its place.
+    const stored = numeric ? typed.map((v) => (v === '' ? '' : String(parseTypedNumber(v)))) : typed;
+    onApply(takesValue && filled ? stored : [], { operator });
+    onClose();
+  };
+  const clear = () => {
+    onApply([]);
+    onClose();
+  };
+
+  const field = (index: 0 | 1, label: string, name: string) => (
+    <label className="hot-quick-filter-date-field" data-quick-filter-range={name}>
+      <span className="hot-quick-filter-date-label text-body-medium-sm">{label}</span>
+      <input
+        type="text"
+        inputMode={numeric ? 'decimal' : 'text'}
+        autoFocus={index === 0}
+        className="hot-config-filter-input hot-quick-filter-control"
+        value={values[index] ?? ''}
+        onChange={(e) => setSlot(index, e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            apply();
+          }
+        }}
+        aria-label={label}
+        aria-invalid={(numeric && typed[index] !== '' && parseTypedNumber(typed[index] ?? '') === null) || undefined}
+      />
+    </label>
+  );
+
+  return (
+    <>
+      <div className="hot-quick-filter-date" data-quick-filter-conditions="">
+        {chooser}
+        {isRange ? (
+          <>
+            {field(0, t('dynamicTable.quickFilter.from', 'From'), 'from')}
+            {field(1, t('dynamicTable.quickFilter.to', 'To'), 'to')}
+          </>
+        ) : takesValue ? (
+          field(0, t('dynamicTable.quickFilter.value', 'Value'), 'single')
+        ) : null}
+        {invalid && (
+          <p className="hot-quick-filter-note text-body-regular-xs" role="alert" data-quick-filter-invalid="">
+            {t('dynamicTable.quickFilter.notANumber', 'Enter a number, e.g. 1500 or 1500.50')}
+          </p>
+        )}
+      </div>
+      <p className="hot-quick-filter-transient text-body-regular-xs">
+        {t('dynamicTable.quickFilter.transient', 'Temporary — not saved with the view.')}
+      </p>
+      <div className="hot-quick-filter-footer">
+        <Button variant="ghost" size="xs" onClick={clear} disabled={!selectedOperator && !filled} data-quick-filter-clear="">
+          {t('dynamicTable.quickFilter.clear', 'Clear filter')}
+        </Button>
+        <Button variant="primary" size="xs" onClick={apply} disabled={invalid} data-quick-filter-apply="">
           {t('dynamicTable.quickFilter.apply', 'Apply')}
         </Button>
       </div>
@@ -650,6 +806,7 @@ export const ColumnFilterPopover: React.FC<ColumnFilterPopoverProps> = ({
 }) => {
   const t = useT();
   const popoverRef = useRef<HTMLDivElement>(null);
+  const conditions = hasConditionFilter(column);
   const valueList = usesValueListFilter(column);
 
   // ── Dismissal ──────────────────────────────────────────────────────────────
@@ -758,9 +915,11 @@ export const ColumnFilterPopover: React.FC<ColumnFilterPopoverProps> = ({
       data-quick-filter={column.data}
       /* Which editor the column got. The tick list is meaningless for a date,
          so the branch is worth asserting on from a test or the harness. */
-      data-quick-filter-kind={valueList ? 'values' : 'date'}
+      data-quick-filter-kind={conditions ? 'conditions' : valueList ? 'values' : 'date'}
     >
-      {valueList ? (
+      {conditions ? (
+        <QuickFilterConditionBody {...bodyProps} />
+      ) : valueList ? (
         <QuickFilterValueListBody {...bodyProps} />
       ) : (
         <QuickFilterDateBody {...bodyProps} />
