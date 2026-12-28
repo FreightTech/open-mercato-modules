@@ -10,6 +10,7 @@ import { impedimentsChanged, isEmptyReady, isImportHoldsCleared } from '../lib/a
 import { parseTerminalStops, stopsChanged, type TerminalStops } from '../lib/stops'
 import { terminalLogger } from '../lib/logger'
 import encryptionMaps from '../encryption'
+import { isPassingTerminalFault, passingFaultWait } from '../lib/passing-fault'
 
 /** Default TTL for a cached /VESSEL visit lookup. Vessel ETA/ATA move on the
  * scale of hours and the shared rate bucket is mostly spent on /unit polls, so
@@ -935,7 +936,13 @@ export class TerminalTrackingService {
     job.errorHistory = history.slice(0, MAX_ERROR_HISTORY)
     job.retryCount = (job.retryCount ?? 0) + 1
     job.lastPollAt = new Date()
-    if (job.retryCount >= MAX_RETRIES) job.status = 'failed'
+    if (job.retryCount >= MAX_RETRIES) {
+      // A terminal outage is not the box's fault: the job stays active and waits longer between polls until the terminal
+      // answers again. A DCT outage (503) on 26.12 failed every job polled in it for good, and nothing polled them again:
+      // the gate-out of every box that left the yard after it was never read. Any other fault still fails the job.
+      if (isPassingTerminalFault(message)) job.nextPollAt = new Date(Date.now() + passingFaultWait(job.retryCount - MAX_RETRIES))
+      else job.status = 'failed'
+    }
 
     try {
       await em.flush()
