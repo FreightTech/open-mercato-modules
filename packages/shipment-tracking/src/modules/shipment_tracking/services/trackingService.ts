@@ -13,6 +13,7 @@ import { trackingLogger, withCarrierContext } from '../lib/logger'
 import { deriveShipmentStatus, deriveAirShipmentStatus } from '../lib/status-machine'
 import { extractShipmentTimes } from '../lib/time-extraction'
 import { generatePollSchedule, getNextPollDate } from '../lib/schedule-generator'
+import { classifyRetry, computeRetryBackoffMs, CARRIER_BACKOFF_CAP_MS } from '../lib/retry-policy'
 import type { CarrierFetchedEvent } from '../lib/carrier-adapter'
 import { CarrierReferenceNotFoundError, CarrierPermissionDeniedError } from '../lib/carrier-adapter'
 import { mapDcsaEventToWebhookType, isSignificantMilestone } from '../lib/dcsa-event-mapping'
@@ -383,8 +384,8 @@ export class TrackingService {
           await this.recordPermissionDenied(em, job, error.message)
           return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
         }
-        const message = error instanceof Error ? error.message : 'Unknown ShipsGo fetch error'
-        await this.recordJobError(em, job, message)
+        // Pass the error object so recordJobError can classify by HTTP status.
+        await this.recordJobError(em, job, error)
         return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
       }
     } else {
@@ -459,8 +460,8 @@ export class TrackingService {
           await this.recordPermissionDenied(em, job, error.message)
           return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
         }
-        const message = error instanceof Error ? error.message : 'Unknown fetch error'
-        await this.recordJobError(em, job, message)
+        // Pass the error object so recordJobError can classify by HTTP status.
+        await this.recordJobError(em, job, error)
         return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
       }
     }
@@ -1914,8 +1915,21 @@ export class TrackingService {
   private async recordJobError(
     em: EntityManager,
     job: TrackingJob,
-    message: string,
+    err: unknown,
   ): Promise<void> {
+    const message = err instanceof Error ? err.message : String(err)
+    // Classify: a transient upstream condition (5xx / 429 / network) must never
+    // consume the failure budget nor flip the job to the terminal 'failed'
+    // status — it only backs the job off. See lib/retry-policy + spec 2026-12-28.
+    const { transient, httpStatus } = classifyRetry(err)
+    trackingLogger.warn('Tracking poll failed', {
+      jobId: job.id,
+      carrierCode: job.carrierCode,
+      message,
+      httpStatus,
+      transient,
+    })
+
     const history = job.errorHistory ?? []
     history.push({ date: new Date().toISOString(), message })
 
@@ -1927,9 +1941,11 @@ export class TrackingService {
     job.errorHistory = history
     job.retryCount = (job.retryCount || 0) + 1
     job.lastPollAt = new Date()
+    // (b) Exponential backoff instead of re-hitting the carrier every tick.
+    job.nextPollAt = new Date(Date.now() + computeRetryBackoffMs(job.retryCount, { capMs: CARRIER_BACKOFF_CAP_MS }))
 
-    // Mark as failed after 10 consecutive errors
-    if (job.retryCount >= 10) {
+    // (a) Only a PERMANENT fault exhausts the budget into 'failed'.
+    if (!transient && job.retryCount >= 10) {
       job.status = 'failed'
       await em.flush()
 

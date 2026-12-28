@@ -8,6 +8,7 @@ import type {
 } from '../../terminal-adapter'
 import type { IncosContainer, IncosContainerResponse, IncosVesselVisitResponse } from './types'
 import { basicAuthHeader, BctAuthError } from './auth/basic'
+import { TerminalRequestError } from '../../retry-policy'
 import { mapContainerToEvents, normalizeIncosVesselVisit, splitVisitRef } from './incos-semantics'
 import { n4Request } from '../n4/http'
 import { terminalLogger } from '../../logger'
@@ -74,7 +75,7 @@ export class BctTerminalAdapter implements TerminalAdapter {
       throw new BctAuthError(`INCOS container lookup unauthorized (${status}) for ${config.terminalCode}`)
     }
     if (!ok) {
-      throw new Error(`INCOS container lookup failed (${status}) for ${config.terminalCode}`)
+      throw new TerminalRequestError(`INCOS container lookup failed (${status}) for ${config.terminalCode}`, { httpStatus: status })
     }
 
     let parsed: IncosContainerResponse
@@ -173,7 +174,7 @@ export class BctTerminalAdapter implements TerminalAdapter {
       throw new BctAuthError(`INCOS vessel lookup unauthorized (${status}) for ${config.terminalCode}`)
     }
     if (!ok) {
-      throw new Error(`INCOS vessel lookup failed (${status}) for ${config.terminalCode}`)
+      throw new TerminalRequestError(`INCOS vessel lookup failed (${status}) for ${config.terminalCode}`, { httpStatus: status })
     }
 
     let parsed: IncosVesselVisitResponse
