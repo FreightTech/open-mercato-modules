@@ -132,33 +132,45 @@ export function NotificationPanel({
         aria-label={t('notifications.title', 'Notifications')}
       >
         <div className="flex h-full flex-col">
-          <div className="flex items-center justify-between border-b px-4 py-3">
-            <div className="flex items-center gap-2">
-              <Bell className="h-5 w-5" />
-              <h2 className="font-semibold">{t('notifications.title', 'Notifications')}</h2>
+          {/* Mobile review 28.12: on a 390 px phone "Oznacz wszystkie jako przeczytane" pushed the close button 142 px off
+              the screen, and the panel covers the page, so it could not be closed by touch. The close button never
+              shrinks; the title gives way first; on a phone "mark all read" is its icon (its name stays for a reader). */}
+          <div className="flex items-center justify-between gap-2 border-b px-4 py-3" data-testid="notification-panel-header">
+            <div className="flex min-w-0 items-center gap-2">
+              <Bell className="h-5 w-5 shrink-0" />
+              <h2 className="truncate font-semibold">{t('notifications.title', 'Notifications')}</h2>
               {unreadCount > 0 && (
                 <span className="rounded-full bg-destructive px-2 py-0.5 text-xs text-destructive-foreground">
                   {unreadCount}
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               {unreadCount > 0 && (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={handleMarkAllRead}
                   disabled={markingAllRead}
+                  title={t('notifications.markAllRead', 'Mark all read')}
+                  data-testid="notification-panel-mark-all"
                 >
                   {markingAllRead ? (
-                    <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                    <Loader2 className="mr-1 h-4 w-4 animate-spin max-md:mr-0" />
                   ) : (
-                    <CheckCheck className="mr-1 h-4 w-4" />
+                    <CheckCheck className="mr-1 h-4 w-4 max-md:mr-0" />
                   )}
-                  {t('notifications.markAllRead', 'Mark all read')}
+                  <span className="max-md:sr-only">{t('notifications.markAllRead', 'Mark all read')}</span>
                 </Button>
               )}
-              <IconButton variant="ghost" size="lg" onClick={() => onOpenChange(false)}>
+              <IconButton
+                variant="ghost"
+                size="lg"
+                className="shrink-0"
+                onClick={() => onOpenChange(false)}
+                aria-label={t('common.close', 'Close')}
+                data-testid="notification-panel-close"
+              >
                 <X className="h-5 w-5" />
               </IconButton>
             </div>

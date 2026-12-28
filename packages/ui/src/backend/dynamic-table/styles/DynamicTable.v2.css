@@ -2490,6 +2490,23 @@
   }
 }
 
+/* A PHONE (mobile review 28.12): one row was too little. A list's own actions ("Nowa teczka", "Dodaj fakturę",
+   "Zamknij finansowo") are links and buttons with their label outside a <span>, so the label rule above leaves them
+   whole; squeezed into the row they ran out to the left, under the search. Below 768 px the actions take a row of
+   their own under the search, wrapping and kept to the right. A MEDIA query, on purpose: the one-row rule above stays
+   for a narrow pane on a desktop (split views, drawers), where a third row of chrome would cost a data row. */
+@media (max-width: 767px) {
+  .hot-appearance-v2 .hot-toolbar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .hot-appearance-v2 .hot-toolbar .hot-toolbar-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    EMBEDDED (split-view pane) — reclaim vertical space
    Spec: .ai/specs/2026-08-04-dynamic-table-split-view.md

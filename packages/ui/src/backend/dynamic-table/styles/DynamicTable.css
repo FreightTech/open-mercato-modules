@@ -44,6 +44,11 @@
 .hot-virtual-container {
     flex: 1;
     overflow: auto;
+    /* GEPARD-2005: the vertical scrollbar's room is always kept. Where scrollbars take room (Windows), a table sized
+       by its rows whose width sat within one scrollbar of its columns' sum switched both scrollbars on and off several
+       times a second: the column fill follows the scroller's width, which the vertical scrollbar changed. With the
+       room kept, that width no longer moves with it. Overlay scrollbars (a Mac) keep no room, so nothing changes there. */
+    scrollbar-gutter: stable;
 }
 
 /* height="content" capped by its split-view pane: only the rows region gives way. A bar that clips its

@@ -1,6 +1,6 @@
 {
   "name": "@freighttech/ui",
-  "version": "0.14.71",
+  "version": "0.14.72",
   "type": "module",
   "license": "MIT",
   "main": "./dist/index.js",
