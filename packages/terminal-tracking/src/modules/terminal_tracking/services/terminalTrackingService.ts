@@ -9,6 +9,7 @@ import { semanticEventIdFor, pickVesselVisit, parseCargoCategory } from '../lib/
 import { impedimentsChanged, isEmptyReady, isImportHoldsCleared } from '../lib/availability'
 import { parseTerminalStops, stopsChanged, type TerminalStops } from '../lib/stops'
 import { terminalLogger } from '../lib/logger'
+import { classifyRetry, computeRetryBackoffMs } from '../lib/retry-policy'
 import encryptionMaps from '../encryption'
 
 /** Default TTL for a cached /VESSEL visit lookup. Vessel ETA/ATA move on the
@@ -374,7 +375,15 @@ export class TerminalTrackingService {
         newEvents += r.newEvents
         updatedEvents += r.updatedEvents
         failed += r.failed
-      } catch {
+      } catch (groupErr) {
+        // A group-level throw (e.g. config decryption) used to be swallowed
+        // silently, leaving the whole terminal's jobs stalled with no trace.
+        terminalLogger.warn('Terminal group poll threw', {
+          terminalCode: group[0]?.terminalCode,
+          organizationId: group[0]?.organizationId,
+          jobs: group.length,
+          message: groupErr instanceof Error ? groupErr.message : String(groupErr),
+        })
         failed += group.length
       }
     }
@@ -928,14 +937,29 @@ export class TerminalTrackingService {
 
   private async recordJobError(em: EntityManager, job: TerminalTrackingJob, err: unknown): Promise<void> {
     const message = err instanceof Error ? err.message : String(err)
-    terminalLogger.warn('Poll failed', { jobId: job.id, terminalCode: job.terminalCode, message })
+    // Classify: a transient upstream condition (5xx / 429 / network) must never
+    // consume the failure budget nor flip the job to the terminal 'failed'
+    // status — it only backs the job off. Only a permanent fault counts toward
+    // MAX_RETRIES. See lib/retry-policy + spec 2026-12-28.
+    const { transient, httpStatus } = classifyRetry(err)
+    terminalLogger.warn('Poll failed', {
+      jobId: job.id,
+      terminalCode: job.terminalCode,
+      message,
+      httpStatus,
+      transient,
+    })
 
     const history = job.errorHistory ?? []
     history.unshift({ date: new Date().toISOString(), message })
     job.errorHistory = history.slice(0, MAX_ERROR_HISTORY)
     job.retryCount = (job.retryCount ?? 0) + 1
     job.lastPollAt = new Date()
-    if (job.retryCount >= MAX_RETRIES) job.status = 'failed'
+    // (b) Exponential backoff: defer the next attempt instead of re-hitting the
+    // terminal every scheduler tick. The poller selects on nextPollAt <= now.
+    job.nextPollAt = new Date(Date.now() + computeRetryBackoffMs(job.retryCount))
+    // (a) Only a permanent error can exhaust the retry budget into 'failed'.
+    if (!transient && job.retryCount >= MAX_RETRIES) job.status = 'failed'
 
     try {
       await em.flush()

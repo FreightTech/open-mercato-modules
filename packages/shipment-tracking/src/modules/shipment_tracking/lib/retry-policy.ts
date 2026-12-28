@@ -1,0 +1,77 @@
+/**
+ * Retry classification + backoff for carrier poll failures.
+ *
+ * Mirror of terminal_tracking's retry-policy: a transient upstream condition
+ * (5xx / 429 / network) must NOT consume the per-job failure budget and flip a
+ * job to the terminal `'failed'` status (which the poller never re-selects).
+ * Only genuinely permanent faults count toward `MAX_RETRIES`. A failed poll is
+ * backed off (exponential, capped) instead of re-hit every tick.
+ * See spec `2026-12-28-terminal-tracking-transient-failure-backoff`.
+ */
+
+const TRANSIENT_STATUSES = new Set([408, 425, 429])
+
+function isTransientStatus(status: number): boolean {
+  return (status >= 500 && status <= 599) || TRANSIENT_STATUSES.has(status)
+}
+
+const NETWORK_ERROR_RE =
+  /\b(etimedout|econnreset|econnrefused|econnaborted|enotfound|eai_again|epipe|socket hang up|network error|timed out|timeout|fetch failed)\b/i
+
+/**
+ * A carrier request that failed with a known HTTP status. BC-safe: an `Error`
+ * subclass with the same message; `httpStatus` / `transient` are additive.
+ */
+export class CarrierRequestError extends Error {
+  readonly httpStatus?: number
+  readonly transient: boolean
+  constructor(message: string, opts: { httpStatus?: number; transient?: boolean } = {}) {
+    super(message)
+    this.name = 'CarrierRequestError'
+    this.httpStatus = opts.httpStatus
+    this.transient =
+      opts.transient ?? (typeof opts.httpStatus === 'number' ? isTransientStatus(opts.httpStatus) : false)
+  }
+}
+
+function extractHttpStatus(err: unknown): number | undefined {
+  if (err && typeof err === 'object') {
+    const anyErr = err as Record<string, unknown>
+    const candidate = anyErr.httpStatus ?? anyErr.status ?? anyErr.statusCode
+    if (typeof candidate === 'number' && candidate >= 100 && candidate <= 599) return candidate
+  }
+  const msg = err instanceof Error ? err.message : String(err)
+  const m = msg.match(/\((\d{3})\)/)
+  if (m) return Number(m[1])
+  return undefined
+}
+
+/**
+ * Classify a poll failure as transient (retry with backoff, never `failed`) or
+ * permanent (counts toward the failure budget → `failed`).
+ */
+export function classifyRetry(err: unknown): { transient: boolean; httpStatus?: number } {
+  if (err instanceof CarrierRequestError) return { transient: err.transient, httpStatus: err.httpStatus }
+  const httpStatus = extractHttpStatus(err)
+  if (typeof httpStatus === 'number') return { transient: isTransientStatus(httpStatus), httpStatus }
+  const msg = err instanceof Error ? err.message : String(err)
+  if (NETWORK_ERROR_RE.test(msg)) return { transient: true }
+  return { transient: false }
+}
+
+const BACKOFF_BASE_MS = 2 * 60 * 1000 // 2 min
+const BACKOFF_FACTOR = 2.5
+const BACKOFF_CAP_MS = 2 * 60 * 60 * 1000 // 2 h
+const BACKOFF_JITTER = 0.2 // ±20%
+
+/**
+ * Exponential backoff from the per-job attempt counter:
+ * ~2m → 5m → 12m → 31m → 78m → cap 120m, with ±20% jitter.
+ */
+export function computeRetryBackoffMs(attempt: number): number {
+  const n = Math.max(1, Math.floor(Number.isFinite(attempt) ? attempt : 1))
+  const raw = BACKOFF_BASE_MS * Math.pow(BACKOFF_FACTOR, n - 1)
+  const capped = Math.min(raw, BACKOFF_CAP_MS)
+  const jitter = capped * BACKOFF_JITTER * (Math.random() * 2 - 1)
+  return Math.max(1000, Math.round(capped + jitter))
+}

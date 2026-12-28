@@ -7,6 +7,7 @@ import type {
 } from '../../terminal-adapter'
 import type { GctContainer, GctContainerDetailsResponse } from './types'
 import { acquireGctToken, invalidateGctToken, GctAuthError } from './auth/token'
+import { TerminalRequestError } from '../../retry-policy'
 import { mapContainerToEvents } from './gct-semantics'
 import { n4Request } from '../n4/http'
 import { terminalLogger } from '../../logger'
@@ -93,7 +94,7 @@ export class GctTerminalAdapter implements TerminalAdapter {
       throw new GctAuthError(`GetContainerDetails unauthorized (401) for ${config.terminalCode}`)
     }
     if (!ok) {
-      throw new Error(`GetContainerDetails failed (${status}) for ${config.terminalCode}`)
+      throw new TerminalRequestError(`GetContainerDetails failed (${status}) for ${config.terminalCode}`, { httpStatus: status })
     }
 
     let parsed: GctContainerDetailsResponse

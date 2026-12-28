@@ -7,6 +7,7 @@ import type {
   NormalizedVesselVisit,
 } from '../../terminal-adapter'
 import { acquireToken, invalidateToken, TerminalAuthError } from './auth/ropc'
+import { TerminalRequestError } from '../../retry-policy'
 import { parseUnitDataTable, type N4DataTableResponse } from './parsers/data-table'
 import { parseVesselDataTable } from './parsers/vessel-data-table'
 import { mapRowToEvent, parseN4DateTime } from './n4-semantics'
@@ -71,7 +72,7 @@ export class N4TerminalAdapter implements TerminalAdapter {
       throw new TerminalAuthError(`Unit request unauthorized (401) for ${config.terminalCode}`)
     }
     if (!ok) {
-      throw new Error(`Unit request failed (${status}) for ${config.terminalCode}`)
+      throw new TerminalRequestError(`Unit request failed (${status}) for ${config.terminalCode}`, { httpStatus: status })
     }
     return parseN4Json(text, config.terminalCode, 'Unit')
   }
@@ -92,7 +93,7 @@ export class N4TerminalAdapter implements TerminalAdapter {
       throw new TerminalAuthError(`Vessel request unauthorized (401) for ${config.terminalCode}`)
     }
     if (!ok) {
-      throw new Error(`Vessel request failed (${status}) for ${config.terminalCode}`)
+      throw new TerminalRequestError(`Vessel request failed (${status}) for ${config.terminalCode}`, { httpStatus: status })
     }
     return parseN4Json(text, config.terminalCode, 'Vessel')
   }
