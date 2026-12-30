@@ -1,7 +1,7 @@
 # @freighttech/shipment-tracking
 
 Carrier shipment tracking for the Open Mercato platform — DCSA carrier adapters
-(Maersk, MSC, CMA CGM, Hapag-Lloyd, ZIM, COSCO, Evergreen), two aggregator
+(Maersk, MSC, CMA CGM, Hapag-Lloyd, ZIM, COSCO, OOCL, Evergreen), two aggregator
 fallbacks for carriers without a direct adapter (ShipsGo and
 [Dockflow](#dockflow)), a Journey Timeline, and an optional live vessel/POI map.
 

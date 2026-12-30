@@ -170,16 +170,16 @@ function calculateTimezoneOffset(localTime: string, gmtTime: string): string {
   return `${sign}${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`
 }
 
-function generateEventId(event: CoscoEvent, eventDatetime: string): string {
+function generateEventId(carrierCode: string, event: CoscoEvent, eventDatetime: string): string {
   const csCode = event.CSEvent?.CSEventCode ?? 'unknown'
   const location = event.location?.cityDetails?.city ?? 'unknown'
   const timestamp = new Date(eventDatetime).getTime()
-  return `cosco-${csCode}-${location}-${timestamp}`
+  return `${carrierCode}-${csCode}-${location}-${timestamp}`
 }
 
 function processCoscoResponse(
   data: { shipmentContent?: string | CoscoShipmentData; errors?: { errorCode?: string; errorDescription: string }[] },
-  ref: { carrierCode: string; referenceType: TrackingReferenceType; referenceValue: string },
+  ref: { carrierCode: string; label: string; referenceType: TrackingReferenceType; referenceValue: string },
 ): CarrierFetchedEvent[] {
   if (data.errors?.length) {
     const err = data.errors[0]
@@ -194,10 +194,10 @@ function processCoscoResponse(
         carrierCode: ref.carrierCode,
         referenceType: ref.referenceType,
         referenceValue: ref.referenceValue,
-        message: `Cosco API error: ${desc || code}`,
+        message: `${ref.label} API error: ${desc || code}`,
       })
     }
-    throw new Error(`Cosco API error: ${desc || code}`)
+    throw new Error(`${ref.label} API error: ${desc || code}`)
   }
 
   let shipmentData: CoscoShipmentData | null = null
@@ -206,7 +206,7 @@ function processCoscoResponse(
       ? JSON.parse(data.shipmentContent)
       : (data.shipmentContent as CoscoShipmentData) ?? null
   } catch {
-    throw new Error('Failed to parse Cosco shipmentContent')
+    throw new Error(`Failed to parse ${ref.label} shipmentContent`)
   }
 
   if (!shipmentData?.containerDetail) {
@@ -241,7 +241,7 @@ function processCoscoResponse(
     const vessel = matchVesselToEvent(event, allVessels)
 
     const offset = calculateTimezoneOffset(localDatetime, gmtDatetime)
-    const sourceEventId = generateEventId(event, gmtDatetime)
+    const sourceEventId = generateEventId(ref.carrierCode, event, gmtDatetime)
 
     return {
       source: 'dcsa' as const,
@@ -331,6 +331,7 @@ export class CoscoAdapter implements CarrierAdapter {
         const data = await response.json()
         const events = processCoscoResponse(data, {
           carrierCode: this.carrierCode,
+          label: this.label,
           referenceType: input.referenceType,
           referenceValue: input.referenceValue,
         })

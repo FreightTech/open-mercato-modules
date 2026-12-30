@@ -113,7 +113,7 @@ describe('OoclAdapter reuses the CargoSmart CTVC flow with OOLU defaults', () =>
     })
 
     expect(events.length).toBe(2)
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://apis.cargosmart.com/openapi/cs2/ctvc/OOLU')
     expect(JSON.parse(String(init.body))).toMatchObject({ scacCode: 'OOLU', customerID: 'c', bookingNumber: '6507384150' })
   })
@@ -129,7 +129,7 @@ describe('OoclAdapter reuses the CargoSmart CTVC flow with OOLU defaults', () =>
       authConfig: { app_key: 'k', customer_id: 'c', scac_code: 'OOCL' },
     })
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://example.test/ctvc/OOLU')
     expect(JSON.parse(String(init.body))).toMatchObject({ scacCode: 'OOCL' })
   })
