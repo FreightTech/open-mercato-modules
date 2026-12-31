@@ -352,6 +352,10 @@ export type BicConfigTestInput = z.infer<typeof bicConfigTestSchema>
 // token is write-only in responses; on update the sentinel '__UNCHANGED__'
 // leaves the stored token intact.
 
+// Carrier filter for the fallback: 'all' (default), 'allow' (whitelist), 'deny' (blacklist).
+export const shipsGoCarrierFilterModeSchema = z.enum(['all', 'allow', 'deny'])
+export type ShipsGoCarrierFilterModeInput = z.infer<typeof shipsGoCarrierFilterModeSchema>
+
 export const shipsGoConfigUpsertSchema = scopedSchema.extend({
   isEnabled: z.boolean().default(false),
   apiToken: z.string().trim().min(1, 'API token is required').max(500),
@@ -360,6 +364,9 @@ export const shipsGoConfigUpsertSchema = scopedSchema.extend({
   airEnabled: z.boolean().default(true),
   rateLimitRequests: z.coerce.number().int().min(1).max(10000).default(60),
   rateLimitWindowSeconds: z.coerce.number().int().min(1).max(86400).default(60),
+  carrierFilterMode: shipsGoCarrierFilterModeSchema.default('all'),
+  // Carrier codes (SCACs); normalized to lower-case on save. Empty list is valid.
+  carrierFilterList: z.array(z.string().trim().min(1).max(32)).max(500).default([]),
 })
 
 export const shipsGoConfigResponseSchema = z.object({
@@ -373,6 +380,8 @@ export const shipsGoConfigResponseSchema = z.object({
   airEnabled: z.boolean(),
   rateLimitRequests: z.number(),
   rateLimitWindowSeconds: z.number(),
+  carrierFilterMode: shipsGoCarrierFilterModeSchema,
+  carrierFilterList: z.array(z.string()),
   createdAt: z.string(),
   updatedAt: z.string(),
 })

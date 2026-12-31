@@ -4,6 +4,7 @@ import { mapOceanShipmentToEvents, mapAirShipmentToEvents } from '../lib/shipsgo
 import { ShipsGoCreditsExhaustedError } from '../lib/shipsgo-client'
 import type { CarrierFetchResult } from '../lib/carrier-adapter'
 import type { ShipsGoOceanShipment, ShipsGoAirShipment } from '../lib/shipsgo-client'
+import type { ShipsGoPollContext } from '../services/shipsGoProvider'
 
 /**
  * TC-TRACK-412 (ingest) / TC-TRACK-414 (402) — pollTrackingJob, ShipsGo branch.
@@ -145,17 +146,23 @@ function airShipment(): ShipsGoAirShipment {
 function makeService(
   shipsGoProvider: {
     fetchOrRegister: (job: any, config?: any) => Promise<CarrierFetchResult>
-    resolvePollContext?: (scope: any, mode: any) => Promise<{ config: any; rateLimit: { requests: number; windowSeconds: number }; rateLimitIdentity: string }>
+    resolvePollContext?: (
+      scope: { organizationId: string; tenantId: string },
+      mode: 'ocean' | 'air',
+      carrierCode?: string | null,
+    ) => Promise<ShipsGoPollContext>
   },
   jobOverrides: Record<string, unknown> = {},
 ) {
   // Default the poll-context resolver so the ShipsGo branch can gate before
   // fetching; cacheService.get → null keeps every test under the limit.
+  // carrierAllowed: true — the carrier filter is covered by its own tests.
   if (!shipsGoProvider.resolvePollContext) {
     shipsGoProvider.resolvePollContext = vi.fn().mockResolvedValue({
       config: { apiToken: 'tenant-secret', baseUrl: 'https://api.shipsgo.com/v2' },
       rateLimit: { requests: 60, windowSeconds: 60 },
       rateLimitIdentity: 'tenant-1',
+      carrierAllowed: true,
     })
   }
   const { em, jobs, shipments, events } = createMockEm()
@@ -211,6 +218,27 @@ describe('pollTrackingJob — ShipsGo provider branch', () => {
     expect(created.length).toBe(1)
     expect(created[0].containerNumber).toBe('MSCU1234567')
     expect(job.status).toBe('active')
+  })
+
+  it('skips quietly when the carrier filter excludes the job (TC-TRACK-418)', async () => {
+    // carrierAllowed:false — the tenant's whitelist/blacklist excludes this carrier.
+    const fetchOrRegister = vi.fn().mockResolvedValue(mapOceanShipmentToEvents(oceanShipment()))
+    const resolvePollContext = vi.fn().mockResolvedValue({
+      config: { apiToken: 'tenant-secret', baseUrl: 'https://api.shipsgo.com/v2' },
+      rateLimit: { requests: 60, windowSeconds: 60 },
+      rateLimitIdentity: 'tenant-1',
+      carrierAllowed: false,
+    })
+    const { service, job, shipments } = makeService({ fetchOrRegister, resolvePollContext })
+
+    const result = await service.pollTrackingJob(job.id)
+
+    // No register/fetch (no ShipsGo credits spent), no shipment, no retry-budget burn.
+    expect(fetchOrRegister).not.toHaveBeenCalled()
+    expect(result).toEqual({ newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 })
+    expect([...shipments.values()].filter((s) => s.trackingJob?.id === job.id).length).toBe(0)
+    expect(job.status).toBe('active')
+    expect(job.retryCount).toBe(0)
   })
 
   it('enriches the ocean shipment with isoEquipmentCode + route summary in extra (TC-TRACK-417)', async () => {

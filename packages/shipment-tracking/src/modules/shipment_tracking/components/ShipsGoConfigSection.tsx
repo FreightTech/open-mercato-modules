@@ -14,6 +14,8 @@ import { Loader2, Ship } from 'lucide-react'
 
 const DEFAULT_BASE_URL = 'https://api.shipsgo.com/v2'
 
+type CarrierFilterMode = 'all' | 'allow' | 'deny'
+
 type ShipsGoConfigData = {
   id: string
   organizationId: string
@@ -24,6 +26,8 @@ type ShipsGoConfigData = {
   airEnabled: boolean
   rateLimitRequests: number
   rateLimitWindowSeconds: number
+  carrierFilterMode: CarrierFilterMode
+  carrierFilterList: string[]
   createdAt: string
   updatedAt: string
 } | null
@@ -34,6 +38,9 @@ type ShipsGoFormState = {
   baseUrl: string
   oceanEnabled: boolean
   airEnabled: boolean
+  carrierFilterMode: CarrierFilterMode
+  // Comma/space/newline-separated carrier codes (SCACs); parsed + lower-cased on save.
+  carrierFilterText: string
 }
 
 const emptyForm: ShipsGoFormState = {
@@ -42,6 +49,18 @@ const emptyForm: ShipsGoFormState = {
   baseUrl: DEFAULT_BASE_URL,
   oceanEnabled: true,
   airEnabled: true,
+  carrierFilterMode: 'all',
+  carrierFilterText: '',
+}
+
+/** Split a free-text carrier list into normalized lower-cased codes. */
+function parseCarrierList(text: string): string[] {
+  const seen = new Set<string>()
+  for (const raw of text.split(/[\s,;]+/)) {
+    const code = raw.trim().toLowerCase()
+    if (code) seen.add(code)
+  }
+  return [...seen]
 }
 
 /**
@@ -70,6 +89,8 @@ export function ShipsGoConfigSection() {
           baseUrl: result.config.baseUrl,
           oceanEnabled: result.config.oceanEnabled,
           airEnabled: result.config.airEnabled,
+          carrierFilterMode: result.config.carrierFilterMode ?? 'all',
+          carrierFilterText: (result.config.carrierFilterList ?? []).join(', '),
         })
       } else {
         setForm(emptyForm)
@@ -104,6 +125,8 @@ export function ShipsGoConfigSection() {
         oceanEnabled: form.oceanEnabled,
         airEnabled: form.airEnabled,
         apiToken: form.apiToken ? form.apiToken : '__UNCHANGED__',
+        carrierFilterMode: form.carrierFilterMode,
+        carrierFilterList: form.carrierFilterMode === 'all' ? [] : parseCarrierList(form.carrierFilterText),
       }
 
       await apiCallOrThrow('/api/shipment_tracking/shipsgo-configs', {
@@ -235,6 +258,54 @@ export function ShipsGoConfigSection() {
               </Label>
             </div>
           </div>
+
+          <div className="grid gap-2">
+            <Label htmlFor="shipsgoCarrierFilterMode">
+              {t('shipment_tracking.shipsgo_config.fields.carrierFilterMode', 'Carrier filter')}
+            </Label>
+            <select
+              id="shipsgoCarrierFilterMode"
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              value={form.carrierFilterMode}
+              onChange={(e) => setForm((prev) => ({ ...prev, carrierFilterMode: e.target.value as CarrierFilterMode }))}
+            >
+              <option value="all">
+                {t('shipment_tracking.shipsgo_config.carrierFilterMode.all', 'All carriers (no filter)')}
+              </option>
+              <option value="allow">
+                {t('shipment_tracking.shipsgo_config.carrierFilterMode.allow', 'Only these carriers (whitelist)')}
+              </option>
+              <option value="deny">
+                {t('shipment_tracking.shipsgo_config.carrierFilterMode.deny', 'All except these carriers (blacklist)')}
+              </option>
+            </select>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'shipment_tracking.shipsgo_config.hints.carrierFilterMode',
+                'Limit which carriers may use the ShipsGo fallback. Whitelist = only the listed carriers; blacklist = all carriers except the listed ones.',
+              )}
+            </p>
+          </div>
+
+          {form.carrierFilterMode !== 'all' && (
+            <div className="grid gap-2">
+              <Label htmlFor="shipsgoCarrierFilterList">
+                {t('shipment_tracking.shipsgo_config.fields.carrierFilterList', 'Carrier codes')}
+              </Label>
+              <Input
+                id="shipsgoCarrierFilterList"
+                value={form.carrierFilterText}
+                onChange={(e) => setForm((prev) => ({ ...prev, carrierFilterText: e.target.value }))}
+                placeholder="oocl, one, maersk"
+              />
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'shipment_tracking.shipsgo_config.hints.carrierFilterList',
+                  'Carrier codes (SCACs), separated by commas or spaces. Case-insensitive.',
+                )}
+              </p>
+            </div>
+          )}
 
           <div className="grid gap-2">
             <Label htmlFor="shipsgoBaseUrl">

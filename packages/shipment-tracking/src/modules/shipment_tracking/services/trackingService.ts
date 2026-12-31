@@ -313,8 +313,20 @@ export class TrackingService {
     let carrierResult: CarrierResultSummary
 
     if (job.provider === 'shipsgo') {
-      // Resolve config + rate limit in one config read.
-      const pollContext = await this.deps.shipsGoProvider.resolvePollContext(scope, job.mode)
+      // Resolve config + rate limit + carrier-filter verdict in one config read.
+      const pollContext = await this.deps.shipsGoProvider.resolvePollContext(scope, job.mode, job.carrierCode)
+      // Carrier excluded from the ShipsGo fallback by the tenant's filter
+      // (whitelist/blacklist). Skip quietly — no register, no retry-budget burn —
+      // so a carrier added to a deny-list stops polling without flipping the job
+      // to 'failed'. Nothing enrolls such a job in the first place, but a job
+      // enrolled before the filter changed is caught here.
+      if (!pollContext.carrierAllowed) {
+        trackingLogger.debug('ShipsGo carrier filtered out, skipping poll', {
+          trackingJobId: jobId,
+          carrierCode: job.carrierCode,
+        })
+        return { newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 }
+      }
       // Per-tenant rate limit — ShipsGo caps at 100 req/min account-wide, so a
       // bulk import of unsupported/air legs could otherwise be throttled (and
       // waste credits). The identity is per-tenant for a BYO token and shared
