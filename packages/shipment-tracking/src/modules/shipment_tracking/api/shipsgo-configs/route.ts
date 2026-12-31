@@ -31,6 +31,8 @@ const upsertSchema = z.object({
   airEnabled: z.boolean().optional(),
   rateLimitRequests: z.number().optional(),
   rateLimitWindowSeconds: z.number().optional(),
+  carrierFilterMode: z.enum(['all', 'allow', 'deny']).optional(),
+  carrierFilterList: z.array(z.string()).optional(),
 })
 
 const shipsGoConfigResponseSchema = z.object({
@@ -43,6 +45,8 @@ const shipsGoConfigResponseSchema = z.object({
   airEnabled: z.boolean(),
   rateLimitRequests: z.number(),
   rateLimitWindowSeconds: z.number(),
+  carrierFilterMode: z.enum(['all', 'allow', 'deny']),
+  carrierFilterList: z.array(z.string()),
   createdAt: z.string(),
   updatedAt: z.string(),
 })
@@ -105,6 +109,8 @@ export async function GET(request: NextRequest) {
       airEnabled: config.airEnabled,
       rateLimitRequests: config.rateLimitRequests,
       rateLimitWindowSeconds: config.rateLimitWindowSeconds,
+      carrierFilterMode: config.carrierFilterMode,
+      carrierFilterList: config.carrierFilterList ?? [],
       createdAt: config.createdAt.toISOString(),
       updatedAt: config.updatedAt.toISOString(),
     },

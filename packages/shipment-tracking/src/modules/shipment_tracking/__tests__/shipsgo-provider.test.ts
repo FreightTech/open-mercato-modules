@@ -206,6 +206,58 @@ describe('ShipsGoProvider.resolvePollContext', () => {
     expect(ctx.rateLimitIdentity).not.toBe(scope.tenantId)
     expect(ctx.rateLimitIdentity).toBe('shipsgo:platform-shared')
   })
+
+  // ─── Carrier filter (TC-TRACK-418) ──────────────────────────
+  it("carrierAllowed is true when no carrier is passed (filter cannot apply)", async () => {
+    findOneWithDecryption.mockResolvedValue({
+      apiToken: 't', baseUrl: 'https://api.shipsgo.com/v2', isEnabled: true, isActive: true,
+      oceanEnabled: true, airEnabled: true, carrierFilterMode: 'allow', carrierFilterList: ['oocl'],
+    })
+    const provider = new ShipsGoProvider({ em: () => makeEm() as never })
+    expect((await provider.resolvePollContext(scope, 'ocean')).carrierAllowed).toBe(true)
+  })
+
+  it("carrierAllowed honours the row's whitelist", async () => {
+    findOneWithDecryption.mockResolvedValue({
+      apiToken: 't', baseUrl: 'https://api.shipsgo.com/v2', isEnabled: true, isActive: true,
+      oceanEnabled: true, airEnabled: true, carrierFilterMode: 'allow', carrierFilterList: ['oocl', 'one'],
+    })
+    const provider = new ShipsGoProvider({ em: () => makeEm() as never })
+    expect((await provider.resolvePollContext(scope, 'ocean', 'oocl')).carrierAllowed).toBe(true)
+    expect((await provider.resolvePollContext(scope, 'ocean', 'maersk')).carrierAllowed).toBe(false)
+  })
+
+  it("carrierAllowed honours the row's blacklist", async () => {
+    findOneWithDecryption.mockResolvedValue({
+      apiToken: 't', baseUrl: 'https://api.shipsgo.com/v2', isEnabled: true, isActive: true,
+      oceanEnabled: true, airEnabled: true, carrierFilterMode: 'deny', carrierFilterList: ['ecu'],
+    })
+    const provider = new ShipsGoProvider({ em: () => makeEm() as never })
+    expect((await provider.resolvePollContext(scope, 'ocean', 'ecu')).carrierAllowed).toBe(false)
+    expect((await provider.resolvePollContext(scope, 'ocean', 'oocl')).carrierAllowed).toBe(true)
+  })
+
+  it('carrierAllowed is true for the platform env fallback (no row = unfiltered)', async () => {
+    findOneWithDecryption.mockResolvedValue(null)
+    process.env.SHIPSGO_API_TOKEN = 'env-secret'
+    const provider = new ShipsGoProvider({ em: () => makeEm() as never })
+    expect((await provider.resolvePollContext(scope, 'ocean', 'anything')).carrierAllowed).toBe(true)
+  })
+})
+
+describe('ShipsGoProvider.isCarrierAllowed', () => {
+  it('whitelists / blacklists against the tenant row, and allows all when there is no row', async () => {
+    const provider = new ShipsGoProvider({ em: () => makeEm() as never })
+
+    findOneWithDecryption.mockResolvedValue({
+      carrierFilterMode: 'allow', carrierFilterList: ['oocl'],
+    })
+    expect(await provider.isCarrierAllowed(scope, 'oocl')).toBe(true)
+    expect(await provider.isCarrierAllowed(scope, 'maersk')).toBe(false)
+
+    findOneWithDecryption.mockResolvedValue(null)
+    expect(await provider.isCarrierAllowed(scope, 'maersk')).toBe(true)
+  })
 })
 
 describe('ShipsGoProvider.fetchOrRegister', () => {

@@ -4,6 +4,7 @@ import type { EntityManager } from '@mikro-orm/postgresql'
 import { findOneWithDecryption } from '@open-mercato/shared/lib/encryption/find'
 import { ShipsGoConfig } from '../data/entities'
 import type { ShipsGoConfigUpsertInput } from '../data/validators'
+import { normalizeCarrierFilterList } from '../lib/shipsgo-carrier-filter'
 
 function ensureScope(ctx: CommandRuntimeContext, tenantId: string, organizationId: string) {
   if (ctx.auth?.tenantId && ctx.auth.tenantId !== tenantId) {
@@ -45,6 +46,8 @@ const upsertShipsGoConfig: CommandHandler<ShipsGoConfigUpsertInput, { id: string
       config.airEnabled = input.airEnabled
       config.rateLimitRequests = input.rateLimitRequests
       config.rateLimitWindowSeconds = input.rateLimitWindowSeconds
+      config.carrierFilterMode = input.carrierFilterMode
+      config.carrierFilterList = normalizeCarrierFilterList(input.carrierFilterList)
       // Re-configuring after a soft delete revives the row.
       config.isActive = true
       config.deletedAt = null
@@ -59,6 +62,8 @@ const upsertShipsGoConfig: CommandHandler<ShipsGoConfigUpsertInput, { id: string
         airEnabled: input.airEnabled,
         rateLimitRequests: input.rateLimitRequests,
         rateLimitWindowSeconds: input.rateLimitWindowSeconds,
+        carrierFilterMode: input.carrierFilterMode,
+        carrierFilterList: normalizeCarrierFilterList(input.carrierFilterList),
       })
     }
 

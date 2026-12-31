@@ -10,6 +10,7 @@ import {
   type ShipsGoClientConfig,
 } from '../lib/shipsgo-client'
 import { mapOceanShipmentToEvents, mapAirShipmentToEvents } from '../lib/shipsgo-mapper'
+import { isCarrierAllowedByShipsGoFilter } from '../lib/shipsgo-carrier-filter'
 import { trackingLogger } from '../lib/logger'
 
 const DEFAULT_BASE_URL = 'https://api.shipsgo.com/v2'
@@ -35,6 +36,13 @@ export type ShipsGoPollContext = {
   rateLimit: ShipsGoRateLimit
   /** checkRateLimit identity — per-tenant for BYO tokens, shared for the platform account. */
   rateLimitIdentity: string
+  /**
+   * Whether the job's carrier may use the ShipsGo fallback under this tenant's
+   * carrier filter. True when no carrier is given (filter can't apply) or the
+   * tenant has no row (platform env fallback, unfiltered). The poll skips a
+   * `false` quietly without burning the job's retry budget.
+   */
+  carrierAllowed: boolean
 }
 
 type ShipsGoProviderDeps = {
@@ -93,6 +101,15 @@ export class ShipsGoProvider {
     return null
   }
 
+  /**
+   * Whether `carrierCode` may use the ShipsGo fallback under `row`'s carrier
+   * filter. No row (platform env fallback) ⇒ allowed; no carrier ⇒ allowed.
+   */
+  private carrierAllowedFromRow(row: ShipsGoConfig | null, carrierCode?: string | null): boolean {
+    if (!row || !carrierCode) return true
+    return isCarrierAllowedByShipsGoFilter(row.carrierFilterMode, row.carrierFilterList, carrierCode)
+  }
+
   /** Pure row → rate limit (row's values, else the platform default). */
   private rateLimitFromRow(row: ShipsGoConfig | null): ShipsGoRateLimit {
     if (row && row.rateLimitRequests > 0 && row.rateLimitWindowSeconds > 0) {
@@ -128,20 +145,36 @@ export class ShipsGoProvider {
   }
 
   /**
+   * Whether `carrierCode` may use this tenant's ShipsGo fallback — the gate an
+   * enrollment caller consults BEFORE routing a carrier through ShipsGo (so a
+   * filtered carrier never gets a ShipsGo job, nor spends credits). A tenant
+   * with no row (platform env fallback) is unfiltered ⇒ allowed.
+   */
+  async isCarrierAllowed(
+    scope: { organizationId: string; tenantId: string },
+    carrierCode: string,
+  ): Promise<boolean> {
+    return this.carrierAllowedFromRow(await this.loadRow(scope), carrierCode)
+  }
+
+  /**
    * Everything a poll needs from a SINGLE config read: the client config, the
-   * rate limit, and the rate-limit identity (per-tenant for a BYO token; the
-   * shared platform identity when falling back to the env token, so all such
-   * tenants share one budget against the one ShipsGo account).
+   * rate limit, the rate-limit identity (per-tenant for a BYO token; the shared
+   * platform identity when falling back to the env token, so all such tenants
+   * share one budget against the one ShipsGo account), and whether the job's
+   * carrier is allowed by the tenant's carrier filter.
    */
   async resolvePollContext(
     scope: { organizationId: string; tenantId: string },
     mode: 'ocean' | 'air',
+    carrierCode?: string | null,
   ): Promise<ShipsGoPollContext> {
     const row = await this.loadRow(scope)
     return {
       config: this.configFromRow(row, mode),
       rateLimit: this.rateLimitFromRow(row),
       rateLimitIdentity: row ? scope.tenantId : PLATFORM_RATE_LIMIT_IDENTITY,
+      carrierAllowed: this.carrierAllowedFromRow(row, carrierCode),
     }
   }
 

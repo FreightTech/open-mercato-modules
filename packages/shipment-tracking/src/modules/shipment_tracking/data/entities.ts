@@ -3,6 +3,7 @@ import { Entity, PrimaryKey, Property, Index, Unique, ManyToOne, OneToMany } fro
 import type { ShipmentTimestampEntry } from '../lib/timestamp-utils'
 import type { RouteStopEntry, CargoEventEntry, SealInfo } from '../lib/route-extraction'
 import type { FacilityLocation } from '../lib/location-types'
+import type { ShipsGoCarrierFilterMode } from '../lib/shipsgo-carrier-filter'
 
 // Re-export timestamp types for convenience
 export type { ShipmentTimestampEntry, TimestampSource, TimestampType } from '../lib/timestamp-utils'
@@ -585,7 +586,7 @@ export class BicConfig {
 @Index({ name: 'st_shipsgo_configs_org_tenant_idx', properties: ['organizationId', 'tenantId'] })
 @Unique({ name: 'st_shipsgo_configs_scope_unique', properties: ['organizationId', 'tenantId'] })
 export class ShipsGoConfig {
-  [OptionalProps]?: 'isEnabled' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'baseUrl' | 'oceanEnabled' | 'airEnabled' | 'isActive' | 'rateLimitRequests' | 'rateLimitWindowSeconds'
+  [OptionalProps]?: 'isEnabled' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'baseUrl' | 'oceanEnabled' | 'airEnabled' | 'isActive' | 'rateLimitRequests' | 'rateLimitWindowSeconds' | 'carrierFilterMode' | 'carrierFilterList'
 
   @PrimaryKey({ type: 'uuid', defaultRaw: 'gen_random_uuid()' })
   id!: string
@@ -619,6 +620,14 @@ export class ShipsGoConfig {
 
   @Property({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean = true
+
+  // Carrier filter for the fallback: 'all' (default), 'allow' (whitelist), 'deny' (blacklist).
+  // Codes in carrier_filter_list are lower-cased SCACs. See lib/shipsgo-carrier-filter.ts.
+  @Property({ name: 'carrier_filter_mode', type: 'text', default: 'all' })
+  carrierFilterMode: ShipsGoCarrierFilterMode = 'all'
+
+  @Property({ name: 'carrier_filter_list', type: 'jsonb', default: '[]' })
+  carrierFilterList: string[] = []
 
   @Property({ name: 'created_at', type: Date, defaultRaw: 'now()' })
   createdAt!: Date

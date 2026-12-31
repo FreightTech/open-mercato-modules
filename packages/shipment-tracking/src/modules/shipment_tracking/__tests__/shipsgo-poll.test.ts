@@ -145,17 +145,19 @@ function airShipment(): ShipsGoAirShipment {
 function makeService(
   shipsGoProvider: {
     fetchOrRegister: (job: any, config?: any) => Promise<CarrierFetchResult>
-    resolvePollContext?: (scope: any, mode: any) => Promise<{ config: any; rateLimit: { requests: number; windowSeconds: number }; rateLimitIdentity: string }>
+    resolvePollContext?: (scope: any, mode: any, carrierCode?: any) => Promise<{ config: any; rateLimit: { requests: number; windowSeconds: number }; rateLimitIdentity: string; carrierAllowed: boolean }>
   },
   jobOverrides: Record<string, unknown> = {},
 ) {
   // Default the poll-context resolver so the ShipsGo branch can gate before
   // fetching; cacheService.get → null keeps every test under the limit.
+  // carrierAllowed: true — the carrier filter is covered by its own tests.
   if (!shipsGoProvider.resolvePollContext) {
     shipsGoProvider.resolvePollContext = vi.fn().mockResolvedValue({
       config: { apiToken: 'tenant-secret', baseUrl: 'https://api.shipsgo.com/v2' },
       rateLimit: { requests: 60, windowSeconds: 60 },
       rateLimitIdentity: 'tenant-1',
+      carrierAllowed: true,
     })
   }
   const { em, jobs, shipments, events } = createMockEm()
