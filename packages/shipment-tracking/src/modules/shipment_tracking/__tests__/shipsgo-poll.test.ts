@@ -215,6 +215,27 @@ describe('pollTrackingJob — ShipsGo provider branch', () => {
     expect(job.status).toBe('active')
   })
 
+  it('skips quietly when the carrier filter excludes the job (TC-TRACK-418)', async () => {
+    // carrierAllowed:false — the tenant's whitelist/blacklist excludes this carrier.
+    const fetchOrRegister = vi.fn().mockResolvedValue(mapOceanShipmentToEvents(oceanShipment()))
+    const resolvePollContext = vi.fn().mockResolvedValue({
+      config: { apiToken: 'tenant-secret', baseUrl: 'https://api.shipsgo.com/v2' },
+      rateLimit: { requests: 60, windowSeconds: 60 },
+      rateLimitIdentity: 'tenant-1',
+      carrierAllowed: false,
+    })
+    const { service, job, shipments } = makeService({ fetchOrRegister, resolvePollContext })
+
+    const result = await service.pollTrackingJob(job.id)
+
+    // No register/fetch (no ShipsGo credits spent), no shipment, no retry-budget burn.
+    expect(fetchOrRegister).not.toHaveBeenCalled()
+    expect(result).toEqual({ newEvents: 0, shipmentsCreated: 0, shipmentsUpdated: 0 })
+    expect([...shipments.values()].filter((s) => s.trackingJob?.id === job.id).length).toBe(0)
+    expect(job.status).toBe('active')
+    expect(job.retryCount).toBe(0)
+  })
+
   it('enriches the ocean shipment with isoEquipmentCode + route summary in extra (TC-TRACK-417)', async () => {
     const fetchOrRegister = vi.fn().mockResolvedValue(mapOceanShipmentToEvents(oceanShipment()))
     const { service, job, shipments } = makeService({ fetchOrRegister })
