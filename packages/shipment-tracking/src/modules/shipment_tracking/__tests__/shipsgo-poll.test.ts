@@ -4,6 +4,7 @@ import { mapOceanShipmentToEvents, mapAirShipmentToEvents } from '../lib/shipsgo
 import { ShipsGoCreditsExhaustedError } from '../lib/shipsgo-client'
 import type { CarrierFetchResult } from '../lib/carrier-adapter'
 import type { ShipsGoOceanShipment, ShipsGoAirShipment } from '../lib/shipsgo-client'
+import type { ShipsGoPollContext } from '../services/shipsGoProvider'
 
 /**
  * TC-TRACK-412 (ingest) / TC-TRACK-414 (402) — pollTrackingJob, ShipsGo branch.
@@ -145,7 +146,11 @@ function airShipment(): ShipsGoAirShipment {
 function makeService(
   shipsGoProvider: {
     fetchOrRegister: (job: any, config?: any) => Promise<CarrierFetchResult>
-    resolvePollContext?: (scope: any, mode: any, carrierCode?: any) => Promise<{ config: any; rateLimit: { requests: number; windowSeconds: number }; rateLimitIdentity: string; carrierAllowed: boolean }>
+    resolvePollContext?: (
+      scope: { organizationId: string; tenantId: string },
+      mode: 'ocean' | 'air',
+      carrierCode?: string | null,
+    ) => Promise<ShipsGoPollContext>
   },
   jobOverrides: Record<string, unknown> = {},
 ) {
